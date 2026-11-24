@@ -1,9 +1,9 @@
-﻿// SteamRepairVR - Tamir edilecek ana obje
+// SteamRepairVR - The object to repair.
 
 #include "RepairableBase.h"
 
-#include "Engine/Engine.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
 #include "RepairCollision.h"
 #include "RepairSlotComponent.h"
 
@@ -11,24 +11,24 @@ ARepairableBase::ARepairableBase()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
-	// Tezgâha oturabilmesi için Blueprint'te FitTag = Fit.Workbench ver.
-	// AttachPoint'i objenin TABANINA taşı (tezgâha tabanından otursun).
+	// To sit on the workbench give it FitTag = Fit.Workbench in the Blueprint
+	// and move AttachPoint to the BOTTOM of the object.
 }
 
 void ARepairableBase::BeginPlay()
 {
-	// Super::BeginPlay slotların BeginPlay'ini de çalıştırır -> başlangıç parçaları burada oluşur.
+	// Super::BeginPlay also runs the slots' BeginPlay -> start-up parts are spawned here.
 	Super::BeginPlay();
 
-	// Tüm başlangıç parçaları takıldıktan sonra ilk durumu hesapla.
+	// Evaluate once every start-up part is attached.
 	EvaluateRepairState();
 }
 
 void ARepairableBase::NotifyAssemblyChanged()
 {
-	Super::NotifyAssemblyChanged(); // varsa üst montaja da haber ver
+	Super::NotifyAssemblyChanged(); // tell a parent assembly too, if any
 
-	// Başlangıç parçaları oluşturulurken her takılmada hesaplamaya gerek yok.
+	// No need to evaluate for every start-up part.
 	if (HasActorBegunPlay())
 	{
 		EvaluateRepairState();
@@ -52,7 +52,7 @@ void ARepairableBase::GatherSlotsRecursive(const AActor* Actor, TArray<URepairSl
 		}
 		OutSlots.Add(Slot);
 
-		// Slota takılı parçanın da slotları varsa (kapak -> vida) onlara da in.
+		// If the attached part has its own slots (cover -> screws), go down into them.
 		if (Slot->CurrentPart)
 		{
 			GatherSlotsRecursive(Slot->CurrentPart, OutSlots, Visited);
@@ -65,6 +65,20 @@ TArray<URepairSlotComponent*> ARepairableBase::GetAllSlotsInAssembly() const
 	TArray<URepairSlotComponent*> Result;
 	TSet<const AActor*> Visited;
 	GatherSlotsRecursive(this, Result, Visited);
+	return Result;
+}
+
+TArray<AActor*> ARepairableBase::GetAllActorsInAssembly() const
+{
+	TArray<AActor*> Result;
+	Result.Add(const_cast<ARepairableBase*>(this));
+	for (const URepairSlotComponent* Slot : GetAllSlotsInAssembly())
+	{
+		if (Slot->CurrentPart)
+		{
+			Result.AddUnique(Slot->CurrentPart.Get());
+		}
+	}
 	return Result;
 }
 
@@ -90,7 +104,7 @@ TArray<FString> ARepairableBase::GetRepairProblems() const
 
 	if (RequiredCount == 0)
 	{
-		Problems.Add(TEXT("objede hic gerekli slot yok"));
+		Problems.Add(TEXT("object has no required slots"));
 	}
 	return Problems;
 }
@@ -111,13 +125,13 @@ bool ARepairableBase::EvaluateRepairState()
 			if (bChanged)
 			{
 				GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Green,
-					FString::Printf(TEXT("*** %s TAMIR EDILDI ***"), *GetName()));
+					FString::Printf(TEXT("*** %s REPAIRED ***"), *GetName()));
 			}
 		}
 		else
 		{
 			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red,
-				FString::Printf(TEXT("%s bozuk -> %s"), *GetName(), *FString::Join(Problems, TEXT(" | "))));
+				FString::Printf(TEXT("%s broken -> %s"), *GetName(), *FString::Join(Problems, TEXT(" | "))));
 		}
 	}
 
@@ -139,12 +153,17 @@ void ARepairableBase::HandleCrankInput(float DeltaDegrees)
 	ReceiveCrankInput(DeltaDegrees);
 }
 
+void ARepairableBase::HandleActivate()
+{
+	ReceiveActivate();
+}
+
 void ARepairableBase::SnapToSlot(URepairSlotComponent* Slot)
 {
 	Super::SnapToSlot(Slot);
 
-	// Fizik simülasyonu kapalı kalır (Super kapattı) ama tam collision açık:
-	// tezgâhtaki objenin üstüne/yanına bırakılan parçalar içinden geçmesin.
+	// Physics stays off (Super turned it off) but full collision is on,
+	// so parts put next to / on top of the object on the bench do not fall through.
 	PartMesh->SetCollisionProfileName(RepairCollision::FreeProfile());
 	PartMesh->SetSimulatePhysics(false);
 }

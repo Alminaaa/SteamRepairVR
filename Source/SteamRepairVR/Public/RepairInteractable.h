@@ -1,8 +1,8 @@
-﻿// SteamRepairVR - Etkileşim interface'i
+// SteamRepairVR - Interaction interface.
 //
-// El (FP debug eli ya da VR eli) bir objeyle sadece bu fonksiyonlar üzerinden konuşur.
-// Böylece tamir mantığı VR'a bağlı olmaz.
-// İsim kuralı: "On..." ön eki yok (Actor'ın kendi OnReleased vb. event'leriyle çakışıyor).
+// A hand (FP debug hand or VR hand) only talks to objects through these functions,
+// so the repair logic does not depend on VR.
+// Naming rule: no "On..." prefix (it clashes with Actor's own OnReleased etc.).
 
 #pragma once
 
@@ -23,23 +23,23 @@ class STEAMREPAIRVR_API IRepairInteractable
 	GENERATED_BODY()
 
 public:
-	/** Bu el şu an bu objeyi tutabilir mi? (Kilitler vb. burada kontrol edilir) */
+	/** Can this hand grab the object right now? (locks are checked here) */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Repair|Interaction")
 	bool CanGrab(URepairHandComponent* Hand);
 
-	/** El objeyi tuttu. Obje kendini ele bağlar. */
+	/** The hand grabbed the object. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Repair|Interaction")
 	void HandleGrab(URepairHandComponent* Hand);
 
-	/** El objeyi bıraktı. Obje slot arar ya da fizikle düşer. */
+	/** The hand released the object. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Repair|Interaction")
 	void HandleRelease(URepairHandComponent* Hand);
 
-	/** Elde tutulurken döndürme girdisi (tornavida, kol vb. için). Derece cinsinden. */
+	/** Rotation input while held (screwdriver, crank, hatch in FP). Degrees. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Repair|Interaction")
 	void ApplyRotation(float DeltaDegrees);
 
-	/** Elde tutulurken "kullan" tuşu (tetik vb.). */
+	/** "Use" button while held (trigger / E key). */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Repair|Interaction")
 	void HandleUse(bool bPressed);
 };

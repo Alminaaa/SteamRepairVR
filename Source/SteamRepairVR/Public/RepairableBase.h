@@ -1,15 +1,14 @@
-﻿// SteamRepairVR - Tamir edilecek ana obje (lamba, saat, ...)
+// SteamRepairVR - The object to repair (flashlight, music box, ...).
 //
-// RepairPart'tan türer: yani kendisi de tutulabilir, incelenebilir,
-// ileride tezgâhtaki bir slota da oturabilir.
+// Derives from RepairPart: it can be held, inspected and placed on the workbench slot.
 //
-// Görevi: kendi slotlarını ve onlara takılı parçaların slotlarını (kapak -> vidalar ...)
-// zincir halinde tarar ve "tamir edildi mi?" sorusunu cevaplar.
-// Hesap sadece bir şey takılıp çıkarıldığında yapılır (Tick yok).
+// Job: walks its own slots and the slots of every part attached to them
+// (cover -> screws ...) and answers "is it repaired?".
+// Recalculated only when something is attached or detached (no Tick).
 //
-// Yeni obje: bu class'tan Blueprint türet, mesh ver, slot ekle, slotlara
-// InitialPartClass ile başlangıç parçalarını ver. Tamir olunca ne olacağını
-// Blueprint'te "Receive Repair State Changed" event'inde ya da C++ child'da yaz.
+// New object: create a Blueprint child (or use RepairMachine for objects that do
+// something when cranked / activated), set a mesh, add slots, give start-up parts
+// with InitialPartClass.
 
 #pragma once
 
@@ -27,54 +26,65 @@ class STEAMREPAIRVR_API ARepairableBase : public ARepairPart
 public:
 	ARepairableBase();
 
-	/** Tamir durumu değiştiğinde ekrana yaz, eksikleri listele. */
+	/** Print the repair state and the missing items on screen when it changes. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Debug")
 	bool bDebugRepairState = true;
 
-	/** Şu an tamir edilmiş mi? */
+	/** Is it repaired right now? */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|State")
 	bool bIsRepaired = false;
 
-	/** Tamir durumu değiştiğinde (dışarıdan dinlemek için). */
+	/** Fired when the repair state changes. */
 	UPROPERTY(BlueprintAssignable, Category = "Repair")
 	FRepairStateChangedSignature RepairStateChanged;
 
-	/** Tamir durumunu baştan hesaplar. Durum değiştiyse event'leri tetikler. */
+	/** Recalculates the repair state. Fires events if it changed. */
 	UFUNCTION(BlueprintCallable, Category = "Repair")
 	bool EvaluateRepairState();
 
-	/** Eksik/yanlış olan her şeyin listesi ("Slot_Bulb: bozuk parca" ...). Tamirse boş. */
+	/** Everything missing / wrong ("Slot_Cog: broken part" ...). Empty when repaired. */
 	UFUNCTION(BlueprintPure, Category = "Repair")
 	TArray<FString> GetRepairProblems() const;
 
-	/** Bu objedeki ve ona takılı parçalardaki tüm slotlar (zincir halinde). */
+	/** All slots of this object and of the parts attached to it (whole chain). */
 	UFUNCTION(BlueprintPure, Category = "Repair")
 	TArray<URepairSlotComponent*> GetAllSlotsInAssembly() const;
 
+	/** This object plus every part attached to it (whole chain). */
+	UFUNCTION(BlueprintPure, Category = "Repair")
+	TArray<AActor*> GetAllActorsInAssembly() const;
+
 	virtual void NotifyAssemblyChanged() override;
 
-	/** Objeye takılı bir kol (RepairCrank) çevrildi. Lamba vb. bunu override eder. */
+	/** A crank (RepairCrank) on this object was turned. Machines override this. */
 	virtual void HandleCrankInput(float DeltaDegrees);
 
-	/** Ana obje tezgâhtan her zaman alınabilir. */
+	/** A one-shot control (RepairValve, button) on this object was used. Machines override this. */
+	virtual void HandleActivate();
+
+	/** The repairable object can always be picked up (also from the workbench). */
 	virtual FString GetLockReason() const override { return FString(); }
 
-	/** Tezgâha oturunca fizik kapanır ama collision açık kalır (üstüne parça konabilsin). */
+	/** On the workbench: physics off but full collision (parts placed on it do not fall through). */
 	virtual void SnapToSlot(URepairSlotComponent* Slot) override;
 
 protected:
 	virtual void BeginPlay() override;
 
-	/** C++ child'lar (lamba vb.) için: durum değişti. Super'ı çağırmayı unutma. */
+	/** For C++ children (machines): the state changed. Call Super. */
 	virtual void HandleRepairStateChanged(bool bRepaired);
 
-	/** Blueprint child'lar için: kol çevrildi. */
+	/** For Blueprint children: the state changed. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Repair", meta = (DisplayName = "Receive Repair State Changed"))
+	void ReceiveRepairStateChanged(bool bRepaired);
+
+	/** For Blueprint children: a crank was turned. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Repair", meta = (DisplayName = "Receive Crank Input"))
 	void ReceiveCrankInput(float DeltaDegrees);
 
-	/** Blueprint child'lar için: durum değişti. */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Repair", meta = (DisplayName = "Receive Repair State Changed"))
-	void ReceiveRepairStateChanged(bool bRepaired);
+	/** For Blueprint children: a one-shot control was used. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Repair", meta = (DisplayName = "Receive Activate"))
+	void ReceiveActivate();
 
 private:
 	static void GatherSlotsRecursive(const AActor* Actor, TArray<URepairSlotComponent*>& OutSlots, TSet<const AActor*>& Visited);

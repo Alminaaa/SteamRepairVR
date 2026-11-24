@@ -1,9 +1,9 @@
-﻿// SteamRepairVR - Vida kovası
+// SteamRepairVR - Screw bucket.
 //
-// - Ucunda vida olan tornavidanın ucu kovanın içine girince vida kovaya düşer.
-// - Serbest bırakılan vida kovanın içine düşerse kovada saklanır.
-// Kovadaki vidalar fizik kullanmaz (yuvarlanıp kaybolmasın), elle tek tek alınabilir.
-// Tick yok: sadece overlap event'i.
+// - A tool with a screw on its tip enters the bucket -> the screw drops into the bucket.
+// - A free screw falls / is released into the bucket -> it is stored there.
+// Stored screws have no physics (they never roll away) and can be taken one by one.
+// No tick: overlap events only.
 
 #pragma once
 
@@ -14,6 +14,7 @@
 class UBoxComponent;
 class UStaticMeshComponent;
 class UPrimitiveComponent;
+class USoundBase;
 class ARepairScrew;
 
 UCLASS(Blueprintable)
@@ -24,23 +25,26 @@ class STEAMREPAIRVR_API ARepairScrewBucket : public AActor
 public:
 	ARepairScrewBucket();
 
-	/** Kovanın "içi": bu kutuya giren vida / tornavida ucu algılanır. */
+	/** Inside of the bucket: screws / tool tips entering this box are detected. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Bucket")
 	TObjectPtr<UBoxComponent> Trigger;
 
-	/** Sadece görünüm (collision yok). */
+	/** Look only (no collision). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Bucket")
 	TObjectPtr<UStaticMeshComponent> BucketMesh;
 
-	/** Vidaların dizileceği nokta (kovanın tabanı / üstü). */
+	/** Where stored screws are placed. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Bucket")
 	TObjectPtr<USceneComponent> StorePoint;
 
-	/** Vidaların StorePoint etrafına dağılacağı yarıçap (cm). */
+	/** Radius around StorePoint the screws are spread in (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Bucket")
 	float StoreRadius = 6.f;
 
-	/** Vidayı kovaya koy. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Bucket|Audio")
+	TArray<TObjectPtr<USoundBase>> StoreSounds;
+
+	/** Put a screw into the bucket. */
 	UFUNCTION(BlueprintCallable, Category = "Repair|Bucket")
 	void StoreScrew(ARepairScrew* Screw);
 

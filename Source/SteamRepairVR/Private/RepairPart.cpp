@@ -1,28 +1,31 @@
-﻿// SteamRepairVR - Takılıp çıkarılabilen her şeyin atası
+// SteamRepairVR - Base class for everything that can be attached and detached.
 
 #include "RepairPart.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
-#include "Engine/StaticMesh.h"
-#include "Materials/MaterialInterface.h"
-#include "Engine/World.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
+#include "RepairAudio.h"
 #include "RepairCollision.h"
 #include "RepairHandComponent.h"
 #include "RepairSlotComponent.h"
+#include "RepairTool.h"
+#include "RepairTrash.h"
 #include "RepairableBase.h"
 
 ARepairPart::ARepairPart()
 {
-	// Tick yok: her şey olay tabanlı.
+	// No tick: everything is event driven.
 	PrimaryActorTick.bCanEverTick = false;
 
 	PartMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PartMesh"));
 	SetRootComponent(PartMesh);
 
-	// Varsayılan görünüm: 20 cm'lik küp (test için). Blueprint'te değiştirilebilir.
+	// Default look: 20 cm cube (for testing). Change it in the Blueprint.
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeMesh.Succeeded())
 	{
@@ -32,8 +35,8 @@ ARepairPart::ARepairPart()
 	PartMesh->SetMobility(EComponentMobility::Movable);
 	PartMesh->SetCollisionProfileName(RepairCollision::FreeProfile());
 	PartMesh->SetSimulatePhysics(true);
-	PartMesh->SetGenerateOverlapEvents(true); // kova / geri getirme alanı algılayabilsin
-	PartMesh->BodyInstance.bUseCCD = true; // küçük parçalar masanın içinden geçmesin
+	PartMesh->SetGenerateOverlapEvents(true); // bucket / trash / return volume detect parts
+	PartMesh->BodyInstance.bUseCCD = true;     // small parts must not fall through the desk
 
 	AttachPoint = CreateDefaultSubobject<USceneComponent>(TEXT("AttachPoint"));
 	AttachPoint->SetupAttachment(PartMesh);
@@ -42,7 +45,7 @@ ARepairPart::ARepairPart()
 void ARepairPart::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	ApplyBrokenVisual(); // editörde de bozuk görünümü göster
+	ApplyBrokenVisual(); // show the broken look in the editor too
 }
 
 void ARepairPart::SetBroken(bool bNewBroken)
@@ -54,15 +57,45 @@ void ARepairPart::SetBroken(bool bNewBroken)
 
 void ARepairPart::ApplyBrokenVisual()
 {
-	// Sadece bozukken değiştir; sağlam halde Blueprint'te verilen material'e dokunma.
+	// Only override while broken; the healthy look is whatever the Blueprint set.
 	if (PartMesh && BrokenMaterial && bIsBroken)
 	{
-		PartMesh->SetMaterial(0, BrokenMaterial);
+		for (int32 Index = 0; Index < PartMesh->GetNumMaterials(); ++Index)
+		{
+			PartMesh->SetMaterial(Index, BrokenMaterial);
+		}
 	}
 }
 
+bool ARepairPart::AddOil(float Seconds)
+{
+	if (!bNeedsOil || bIsOiled)
+	{
+		return false;
+	}
+	OilProgress += Seconds;
+	if (OilProgress < OilRequiredSeconds)
+	{
+		return false;
+	}
+
+	bIsOiled = true;
+	RepairAudio::PlayRandomAt(this, OiledSounds, GetActorLocation());
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Green, FString::Printf(TEXT("%s oiled"), *GetName()));
+	}
+	NotifyAssemblyChanged(); // the owner re-checks its repair state
+	return true;
+}
+
+void ARepairPart::PlaySnapSound() const
+{
+	RepairAudio::PlayRandomAt(this, SnapSounds, GetActorLocation());
+}
+
 // ------------------------------------------------------------
-// Kilitler ve montaj bildirimi
+// Locks and assembly notifications
 // ------------------------------------------------------------
 bool ARepairPart::HasFastenerAttached() const
 {
@@ -79,7 +112,7 @@ bool ARepairPart::HasFastenerAttached() const
 
 FString ARepairPart::GetLockReason() const
 {
-	// Serbest duran parça her zaman alınabilir.
+	// A free part can always be grabbed.
 	if (!CurrentSlot)
 	{
 		return FString();
@@ -88,12 +121,12 @@ FString ARepairPart::GetLockReason() const
 	FName Blocker;
 	if (CurrentSlot->IsBlockedBy(Blocker))
 	{
-		return FString::Printf(TEXT("%s takiliyken erisilemez"), *Blocker.ToString());
+		return FString::Printf(TEXT("blocked while %s is attached"), *Blocker.ToString());
 	}
 
 	if (HasFastenerAttached())
 	{
-		return TEXT("uzerinde vida/pim var, once onlari cikar");
+		return TEXT("remove its screws / bolts first");
 	}
 
 	return FString();
@@ -122,7 +155,7 @@ bool ARepairPart::CanUseSlot(const URepairSlotComponent* Slot) const
 
 void ARepairPart::NotifyAssemblyChanged()
 {
-	// Haberi bir üstteki parçaya ilet (zincir ana objeye kadar çıkar).
+	// Forward to the parent part (the chain goes up to the repairable object).
 	if (CurrentSlot)
 	{
 		if (ARepairPart* Parent = Cast<ARepairPart>(CurrentSlot->GetOwner()))
@@ -133,7 +166,7 @@ void ARepairPart::NotifyAssemblyChanged()
 }
 
 // ------------------------------------------------------------
-// Slot arama: sadece bırakma anında, tek seferlik.
+// Slot search: only on release, a single query.
 // ------------------------------------------------------------
 URepairSlotComponent* ARepairPart::FindBestSlot(float ExtraRadius) const
 {
@@ -146,7 +179,7 @@ URepairSlotComponent* ARepairPart::FindBestSlot(float ExtraRadius) const
 	const FVector Origin = AttachPoint->GetComponentLocation();
 	ExtraRadius = FMath::Max(0.f, ExtraRadius);
 
-	// Yakındaki RepairPart tipindeki actor'ları bul (kendimiz hariç).
+	// Nearby actors of type RepairPart (except ourselves).
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RepairFindSlot), false, this);
 	World->OverlapMultiByObjectType(
@@ -161,7 +194,7 @@ URepairSlotComponent* ARepairPart::FindBestSlot(float ExtraRadius) const
 	float BestDistSq = TNumericLimits<float>::Max();
 	TSet<const AActor*> CheckedActors;
 
-	// Teşhis bilgisi
+	// Diagnostics
 	int32 SlotCount = 0;
 	const URepairSlotComponent* NearestAny = nullptr;
 	float NearestAnyDist = TNumericLimits<float>::Max();
@@ -176,7 +209,7 @@ URepairSlotComponent* ARepairPart::FindBestSlot(float ExtraRadius) const
 		}
 		CheckedActors.Add(Other);
 
-		// Kendimize bağlı bir parçanın slotuna takılamayız (sonsuz döngü olur).
+		// Never snap onto a part that is attached to us (would create a loop).
 		if (Other->IsAttachedTo(this))
 		{
 			continue;
@@ -198,24 +231,24 @@ URepairSlotComponent* ARepairPart::FindBestSlot(float ExtraRadius) const
 			FName Blocker;
 			if (Slot->IsOccupied())
 			{
-				Reason = TEXT("slot dolu");
+				Reason = TEXT("slot occupied");
 			}
 			else if (Slot->IsBlockedBy(Blocker))
 			{
-				Reason = FString::Printf(TEXT("kilitli (%s takili)"), *Blocker.ToString());
+				Reason = FString::Printf(TEXT("locked (%s attached)"), *Blocker.ToString());
 			}
-			else if (!Slot->AcceptedFitTag.IsValid())
+			else if (!Slot->bIsToolTip && !Slot->AcceptedFitTag.IsValid())
 			{
-				Reason = TEXT("slotun AcceptedFitTag'i bos");
+				Reason = TEXT("slot AcceptedFitTag is empty");
 			}
 			else if (!Slot->CanAccept(this))
 			{
-				Reason = FString::Printf(TEXT("FitTag uymuyor (parca: %s, slot: %s)"),
+				Reason = FString::Printf(TEXT("does not fit (part: %s, slot: %s)"),
 					*FitTag.ToString(), *Slot->AcceptedFitTag.ToString());
 			}
 			else if (Dist > Limit)
 			{
-				Reason = FString::Printf(TEXT("cok uzak (%.0f cm, sinir %.0f cm)"), Dist, Limit);
+				Reason = FString::Printf(TEXT("too far (%.0f cm, limit %.0f cm)"), Dist, Limit);
 			}
 
 			if (Dist < NearestAnyDist)
@@ -238,16 +271,16 @@ URepairSlotComponent* ARepairPart::FindBestSlot(float ExtraRadius) const
 		FString Msg;
 		if (BestSlot)
 		{
-			Msg = FString::Printf(TEXT("[%s] Slot bulundu: %s (%.0f cm)"), *GetName(), *BestSlot->GetName(), FMath::Sqrt(BestDistSq));
+			Msg = FString::Printf(TEXT("[%s] Slot found: %s (%.0f cm)"), *GetName(), *BestSlot->GetName(), FMath::Sqrt(BestDistSq));
 		}
 		else if (SlotCount == 0)
 		{
-			Msg = FString::Printf(TEXT("[%s] Yakinda hic slot yok (%.0f cm icinde RepairPart tipinde actor: %d)"),
+			Msg = FString::Printf(TEXT("[%s] No slot nearby (RepairPart actors within %.0f cm: %d)"),
 				*GetName(), SlotSearchRadius + ExtraRadius, CheckedActors.Num());
 		}
 		else
 		{
-			Msg = FString::Printf(TEXT("[%s] %d slot var, uygun yok. En yakin %s: %s"),
+			Msg = FString::Printf(TEXT("[%s] %d slots, none usable. Nearest %s: %s"),
 				*GetName(), SlotCount, NearestAny ? *NearestAny->GetName() : TEXT("?"), *NearestReason);
 		}
 		GEngine->AddOnScreenDebugMessage(-1, 4.f, BestSlot ? FColor::Green : FColor::Orange, Msg);
@@ -257,7 +290,7 @@ URepairSlotComponent* ARepairPart::FindBestSlot(float ExtraRadius) const
 }
 
 // ------------------------------------------------------------
-// Slota oturma: AttachPoint slotun konum ve yönüne gelir.
+// Snapping: AttachPoint goes to the slot's location and rotation.
 // ------------------------------------------------------------
 void ARepairPart::SnapToSlot(URepairSlotComponent* Slot)
 {
@@ -271,10 +304,10 @@ void ARepairPart::SnapToSlot(URepairSlotComponent* Slot)
 
 	AttachToComponent(Slot, FAttachmentTransformRules::KeepWorldTransform);
 
-	// Önce yönü slotun yönüne çevir...
+	// First match the slot rotation...
 	SetActorRotation(Slot->GetComponentRotation(), ETeleportType::TeleportPhysics);
 
-	// ...sonra AttachPoint tam slotun üstüne gelecek şekilde kaydır.
+	// ...then move so that AttachPoint sits exactly on the slot.
 	const FVector Offset = AttachPoint->GetComponentLocation() - GetActorLocation();
 	SetActorLocation(Slot->GetComponentLocation() - Offset, false, nullptr, ETeleportType::TeleportPhysics);
 
@@ -285,6 +318,61 @@ void ARepairPart::MakeFree()
 {
 	PartMesh->SetCollisionProfileName(RepairCollision::FreeProfile());
 	PartMesh->SetSimulatePhysics(true);
+}
+
+// ------------------------------------------------------------
+// Teleport / destroy helpers (trash, return volume, hatch delivery)
+// ------------------------------------------------------------
+void ARepairPart::TeleportPartTo(const FVector& Location)
+{
+	if (CurrentSlot)
+	{
+		URepairSlotComponent* OldSlot = CurrentSlot;
+		CurrentSlot = nullptr;
+		OldSlot->DetachPart();
+	}
+
+	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	MakeFree();
+	PartMesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	PartMesh->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void ARepairPart::ReleaseAttachedPartsTo(const FVector& Location)
+{
+	TInlineComponentArray<URepairSlotComponent*> Slots(this);
+	for (URepairSlotComponent* Slot : Slots)
+	{
+		if (Slot && Slot->CurrentPart)
+		{
+			const FVector2D Scatter = FMath::RandPointInCircle(10.f);
+			Slot->CurrentPart->TeleportPartTo(Location + FVector(Scatter.X, Scatter.Y, 0.f));
+		}
+	}
+}
+
+void ARepairPart::DestroyWithAttachedParts()
+{
+	TArray<AActor*> Attached;
+	GetAttachedActors(Attached, true, true);
+
+	// Tools are never destroyed (e.g. a screwdriver still engaged on a screw).
+	for (AActor* Child : Attached)
+	{
+		if (ARepairTool* Tool = Cast<ARepairTool>(Child))
+		{
+			Tool->ReturnHome();
+		}
+	}
+	for (AActor* Child : Attached)
+	{
+		if (IsValid(Child) && !Child->IsA<ARepairTool>())
+		{
+			Child->Destroy();
+		}
+	}
+	Destroy();
 }
 
 // ------------------------------------------------------------
@@ -302,7 +390,7 @@ void ARepairPart::HandleGrab_Implementation(URepairHandComponent* Hand)
 		return;
 	}
 
-	// Bir slottaysak önce oradan çık.
+	// Leave the slot first.
 	if (CurrentSlot)
 	{
 		URepairSlotComponent* OldSlot = CurrentSlot;
@@ -315,13 +403,15 @@ void ARepairPart::HandleGrab_Implementation(URepairHandComponent* Hand)
 
 	AttachToComponent(Hand, FAttachmentTransformRules::KeepWorldTransform);
 
-	// FP debug elinde obje elin önüne gelir. VR elinde olduğu yerde kalır.
+	// FP debug hand: the object jumps in front of the hand. VR hand: stays where it was grabbed.
 	if (Hand->bSnapHeldToHand)
 	{
 		SetActorRelativeLocation(FVector::ZeroVector);
 	}
 
 	HoldingHand = Hand;
+	bHasBeenHandled = true;
+	RepairAudio::PlayRandomAt(this, PickupSounds, GetActorLocation());
 }
 
 void ARepairPart::HandleRelease_Implementation(URepairHandComponent* Hand)
@@ -338,4 +428,17 @@ void ARepairPart::HandleRelease_Implementation(URepairHandComponent* Hand)
 	}
 
 	MakeFree();
+	HandleDroppedFree();
+}
+
+void ARepairPart::HandleDroppedFree()
+{
+	// Released inside the trash? (the trash's own overlap event does not fire again
+	// because the held part was already overlapping it)
+	TArray<AActor*> Trashes;
+	PartMesh->GetOverlappingActors(Trashes, ARepairTrash::StaticClass());
+	if (Trashes.Num() > 0)
+	{
+		CastChecked<ARepairTrash>(Trashes[0])->ProcessPart(this);
+	}
 }

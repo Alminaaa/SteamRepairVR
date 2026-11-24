@@ -1,15 +1,17 @@
-﻿// SteamRepairVR - VR eller ve input
+// SteamRepairVR - VR hands and input.
 //
-// Template'in BP_XRPawn'ından türetilen pawn'a bu component'i EKLEMEN YETERLİ:
-//   - Oyun başında iki RepairHand oluşturur ve kontrolcülere (MotionControllerLeftGrip /
-//     MotionControllerRightGrip) takar. Eller Proximity modunda çalışır.
-//   - Template'in kendi input aksiyonlarını dinler:
-//       Grip  (IA_Grab_*_Pressed / Released) -> tut / bırak
-//       Tetik (IA_Hand_IndexCurl_*)          -> "kullan" (HandleUse)
-//       Joystick (LocomotionAction, Axis2D)  -> bakılan yöne yürüme (smooth locomotion)
-//   - Template'in kendi davranışları (dönme, el animasyonu, menü) aynen çalışır.
-//     Işınlanmayı kapatmak için IMC_Default'tan IA_Move satırını sil.
-// Tick yok: input olay tabanlı, sadece başlangıçta input bağlanana kadar kısa bir deneme timer'ı var.
+// Add ONLY this component to the pawn derived from the template's BP_XRPawn:
+//   - At start it creates two RepairHands and attaches them to the controllers
+//     (MotionControllerLeftGrip / MotionControllerRightGrip). Hands use Proximity mode.
+//   - It listens to the template's own input actions:
+//       Grip    (IA_Grab_*_Pressed / Released) -> grab / release
+//       Trigger (IA_Hand_IndexCurl_*)          -> "use" (HandleUse)
+//       Stick   (LocomotionAction, Axis2D)     -> smooth locomotion in the look direction
+//   - Right grip at the head -> goggles (if the pawn has a RepairGoggles component):
+//     forehead + move down = put on, eyes + move up = take off, eyes + press = next lens.
+//   - The template's own features (turning, hand animation, menu) keep working.
+//     To disable teleport, remove the IA_Move line from IMC_Default.
+// No tick: input is event driven; only a short retry timer at start until input is bound.
 
 #pragma once
 
@@ -18,6 +20,7 @@
 #include "RepairVRInputComponent.generated.h"
 
 class URepairHandComponent;
+class URepairGogglesComponent;
 class UInputAction;
 struct FInputActionValue;
 
@@ -29,7 +32,7 @@ class STEAMREPAIRVR_API URepairVRInputComponent : public UActorComponent
 public:
 	URepairVRInputComponent();
 
-	// ---------- Ellerin takılacağı kontrolcüler (pawn'daki component isimleri) ----------
+	// ---------- Controllers the hands attach to (component names on the pawn) ----------
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair VR")
 	FName LeftControllerName = TEXT("MotionControllerLeftGrip");
@@ -37,23 +40,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair VR")
 	FName RightControllerName = TEXT("MotionControllerRightGrip");
 
-	/** Elin kontrolcüye göre konumu (avuç içi için ince ayar). */
+	/** Hand position relative to the controller (fine tune the palm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair VR")
 	FVector HandOffset = FVector(2.f, 0.f, 0.f);
 
-	/** Elin yakalama yarıçapı (cm). */
+	/** Hand grab radius (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair VR")
 	float GrabRadius = 10.f;
 
-	/** VR'da parça bırakırken slotlara eklenen küçük tolerans (cm). */
+	/** Small tolerance added to slots when releasing parts in VR (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair VR")
 	float SnapAssist = 4.f;
 
-	/** Yakalama küresini çiz (ayar yaparken). */
+	/** Draw the grab sphere (tuning). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair VR|Debug")
 	bool bDrawGrabDebug = false;
 
-	// ---------- Input aksiyonları (varsayılan: template'inkiler) ----------
+	// ---------- Input actions (default: the template's) ----------
 
 	UPROPERTY(EditAnywhere, Category = "Repair VR|Input")
 	TObjectPtr<UInputAction> GrabLeftPressedAction;
@@ -67,36 +70,38 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Repair VR|Input")
 	TObjectPtr<UInputAction> GrabRightReleasedAction;
 
-	/** Tetik ekseni (0..1). */
+	/** Trigger axis (0..1). */
 	UPROPERTY(EditAnywhere, Category = "Repair VR|Input")
 	TObjectPtr<UInputAction> UseLeftAxisAction;
 
 	UPROPERTY(EditAnywhere, Category = "Repair VR|Input")
 	TObjectPtr<UInputAction> UseRightAxisAction;
 
-	/**
-	 * Yürüme için 2D joystick aksiyonu (Axis2D). Editörde oluşturup IMC_Default'a eklemen gerekir
-	 * (OpenXR sadece kayıtlı mapping context'lerdeki tuşları tanır). Boşsa yürüme kapalı.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Repair VR|Locomotion")
-	TObjectPtr<UInputAction> LocomotionAction;
-
-	/** Yürüme hızı (cm/sn). VR'da 120-200 arası rahattır. */
-	UPROPERTY(EditAnywhere, Category = "Repair VR|Locomotion", meta = (ClampMin = "0.0"))
-	float MoveSpeed = 150.f;
-
-	/** Joystick ölü bölgesi (küçük titremeler yürütmesin). */
-	UPROPERTY(EditAnywhere, Category = "Repair VR|Locomotion", meta = (ClampMin = "0.0", ClampMax = "0.9"))
-	float StickDeadzone = 0.15f;
-
-	/** Tetik bu değeri geçince "kullan" basılı, ReleaseThreshold altına inince bırakıldı. */
+	/** Trigger above this = "use" pressed, below ReleaseThreshold = released. */
 	UPROPERTY(EditAnywhere, Category = "Repair VR|Input")
 	float UsePressThreshold = 0.6f;
 
 	UPROPERTY(EditAnywhere, Category = "Repair VR|Input")
 	float UseReleaseThreshold = 0.35f;
 
-	// ---------- Durum ----------
+	// ---------- Locomotion ----------
+
+	/**
+	 * 2D stick action for walking (Axis2D). Create it in the editor and add it to IMC_Default
+	 * (OpenXR only knows keys from registered mapping contexts). Empty = no walking.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Repair VR|Locomotion")
+	TObjectPtr<UInputAction> LocomotionAction;
+
+	/** Walking speed (cm/s). 120-200 is comfortable in VR. */
+	UPROPERTY(EditAnywhere, Category = "Repair VR|Locomotion", meta = (ClampMin = "0.0"))
+	float MoveSpeed = 150.f;
+
+	/** Stick dead zone (small drift does not move the player). */
+	UPROPERTY(EditAnywhere, Category = "Repair VR|Locomotion", meta = (ClampMin = "0.0", ClampMax = "0.9"))
+	float StickDeadzone = 0.15f;
+
+	// ---------- State ----------
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair VR|State")
 	TObjectPtr<URepairHandComponent> LeftHand;
@@ -124,6 +129,9 @@ private:
 	void UseRightAxis(const FInputActionValue& Value);
 	void UseRightCompleted(const FInputActionValue& Value);
 	void UpdateUse(URepairHandComponent* Hand, bool& bPressedState, float AxisValue);
+
+	UPROPERTY(Transient)
+	TObjectPtr<URepairGogglesComponent> Goggles;
 
 	FTimerHandle BindRetryTimer;
 	int32 BindAttempts = 0;

@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - Parça takılma noktası (slot)
+// SteamRepairVR - Attach point for parts (slot).
 
 #include "RepairSlotComponent.h"
 
@@ -13,15 +13,15 @@ URepairSlotComponent::URepairSlotComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 
 	InitSphereRadius(8.f);
-	ShapeColor = FColor(255, 140, 0); // turuncu
+	ShapeColor = FColor(255, 140, 0); // orange
 
-	// Sadece bir işaret: collision yok, oyunda görünmez.
+	// Just a marker: no collision, hidden in game.
 	SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	SetGenerateOverlapEvents(false);
 	SetCanEverAffectNavigation(false);
 	SetHiddenInGame(true);
 
-	// Ölçekli bir mesh'in altına eklense bile küre bozulmasın.
+	// Keep the sphere round even under a scaled mesh.
 	SetUsingAbsoluteScale(true);
 }
 
@@ -29,7 +29,7 @@ void URepairSlotComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// BlockedBySlots'a yazılan isimler gerçekten var mı? (yazım hatası yakalamak için)
+	// Do the names in BlockedBySlots exist? (catches typos)
 	if (AActor* OwnerActor = GetOwner())
 	{
 		TInlineComponentArray<URepairSlotComponent*> Siblings(OwnerActor);
@@ -41,7 +41,7 @@ void URepairSlotComponent::BeginPlay()
 			});
 			if (!bFound)
 			{
-				const FString Msg = FString::Printf(TEXT("[%s.%s] BlockedBySlots: '%s' adinda slot yok!"),
+				const FString Msg = FString::Printf(TEXT("[%s.%s] BlockedBySlots: no slot named '%s'!"),
 					*OwnerActor->GetName(), *GetName(), *BlockerName.ToString());
 				UE_LOG(LogTemp, Warning, TEXT("%s"), *Msg);
 				if (GEngine)
@@ -52,7 +52,7 @@ void URepairSlotComponent::BeginPlay()
 		}
 	}
 
-	// Başlangıç parçasını oluştur ve tak.
+	// Spawn and attach the start-up part.
 	if (InitialPartClass && !CurrentPart)
 	{
 		if (UWorld* World = GetWorld())
@@ -63,7 +63,7 @@ void URepairSlotComponent::BeginPlay()
 			{
 				if (ForceAttachPart(Spawned))
 				{
-					Spawned->InitializeAsPreinstalled(); // vida ise: sıkılmış başlasın
+					Spawned->InitializeAsPreinstalled(); // screws start tight
 				}
 			}
 		}
@@ -103,10 +103,11 @@ bool URepairSlotComponent::CanAccept(const ARepairPart* Part) const
 		return false;
 	}
 
-	// Tornavida ucu: etiket fark etmez, sadece vida.
+	// Tool tip: tags do not matter, only screws that this tool can drive.
 	if (bIsToolTip)
 	{
-		return Part->IsA<ARepairScrew>();
+		const ARepairScrew* Screw = Cast<ARepairScrew>(Part);
+		return Screw && Screw->CanBeDrivenBy(ToolTipToolTag);
 	}
 
 	return AcceptedFitTag.IsValid() && Part->FitTag.MatchesTagExact(AcceptedFitTag);
@@ -117,6 +118,7 @@ bool URepairSlotComponent::IsCorrect() const
 	return CurrentPart
 		&& CurrentPart->PartID.MatchesTagExact(CorrectPartID)
 		&& !CurrentPart->bIsBroken
+		&& CurrentPart->IsOilOK()
 		&& CurrentPart->IsInstalledCorrectly();
 }
 
@@ -124,19 +126,23 @@ FString URepairSlotComponent::GetProblemText() const
 {
 	if (!CurrentPart)
 	{
-		return TEXT("bos");
+		return TEXT("empty");
 	}
 	if (!CurrentPart->PartID.MatchesTagExact(CorrectPartID))
 	{
-		return TEXT("yanlis parca");
+		return TEXT("wrong part");
 	}
 	if (CurrentPart->bIsBroken)
 	{
-		return TEXT("bozuk parca");
+		return TEXT("broken part");
+	}
+	if (!CurrentPart->IsOilOK())
+	{
+		return TEXT("needs oil");
 	}
 	if (!CurrentPart->IsInstalledCorrectly())
 	{
-		return TEXT("tam takilmamis");
+		return TEXT("not fully installed");
 	}
 	return FString();
 }
@@ -167,11 +173,17 @@ void URepairSlotComponent::FinishAttach(ARepairPart* Part)
 	Part->SnapToSlot(this);
 	PartAttached.Broadcast(this, Part);
 
-	if (bDebugMessages && GEngine && GetOwner() && GetOwner()->HasActorBegunPlay())
+	// Messages and sounds only for player actions (not for start-up parts).
+	const bool bPlayerAction = GetOwner() && GetOwner()->HasActorBegunPlay();
+	if (bPlayerAction)
+	{
+		Part->PlaySnapSound();
+	}
+	if (bDebugMessages && GEngine && bPlayerAction)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 3.f, IsCorrect() ? FColor::Green : FColor::Yellow,
-			FString::Printf(TEXT("[%s] %s takildi - Dogru mu: %s"),
-				*GetName(), *Part->GetName(), IsCorrect() ? TEXT("EVET") : TEXT("HAYIR")));
+			FString::Printf(TEXT("[%s] %s attached - correct: %s"),
+				*GetName(), *Part->GetName(), IsCorrect() ? TEXT("YES") : TEXT("NO")));
 	}
 
 	NotifyOwnerAssemblyChanged();
@@ -192,7 +204,7 @@ void URepairSlotComponent::DetachPart()
 	if (bDebugMessages && GEngine && Removed)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 3.f, FColor::Cyan,
-			FString::Printf(TEXT("[%s] %s cikarildi"), *GetName(), *Removed->GetName()));
+			FString::Printf(TEXT("[%s] %s removed"), *GetName(), *Removed->GetName()));
 	}
 
 	NotifyOwnerAssemblyChanged();

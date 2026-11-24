@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - Tornavida
+// SteamRepairVR - Driver tool (screwdriver / wrench).
 
 #include "RepairScrewdriver.h"
 
@@ -8,16 +8,17 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
-#include "RepairScrewBucket.h"
 #include "UObject/ConstructorHelpers.h"
+#include "RepairAudio.h"
 #include "RepairCollision.h"
 #include "RepairHandComponent.h"
 #include "RepairScrew.h"
+#include "RepairScrewBucket.h"
 #include "RepairSlotComponent.h"
 
 ARepairScrewdriver::ARepairScrewdriver()
 {
-	// Varsayılan görünüm: 3 cm çapında, 25 cm boyunda silindir. Eksen = +Z, uç üstte.
+	// Default look: 3 cm wide, 25 cm long cylinder. Axis = +Z, tip on top.
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (CylinderMesh.Succeeded())
 	{
@@ -25,11 +26,8 @@ ARepairScrewdriver::ARepairScrewdriver()
 	}
 	PartMesh->SetRelativeScale3D(FVector(0.03f, 0.03f, 0.25f));
 
-	// Kova algılayabilsin diye overlap event açık.
-	PartMesh->SetGenerateOverlapEvents(true);
-
-	// Uç slotu: silindirin üst ucunda. Z ekseni sapa doğru bakıyor
-	// (vidanın başı uca, gövdesi dışarı doğru).
+	// Tip slot: at the top end of the cylinder. Its Z axis points back to the handle
+	// (screw head on the tip, screw body pointing outwards).
 	TipSlot = CreateDefaultSubobject<URepairSlotComponent>(TEXT("TipSlot"));
 	TipSlot->SetupAttachment(PartMesh);
 	TipSlot->SetRelativeLocation(FVector(0.f, 0.f, 50.f));
@@ -38,9 +36,24 @@ ARepairScrewdriver::ARepairScrewdriver()
 	TipSlot->bIsToolTip = true;
 	TipSlot->bIsRequired = false;
 	TipSlot->bDebugMessages = false;
+}
 
-	// Alet hiçbir slota takılmaz; bırakınca "slot yok" mesajı gereksiz.
-	bDebugSlotSearch = false;
+void ARepairScrewdriver::BeginPlay()
+{
+	Super::BeginPlay();
+	TipSlot->ToolTipToolTag = ToolTag; // the tip only accepts fasteners for this tool
+}
+
+void ARepairScrewdriver::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	StopVRMode();
+	Super::EndPlay(EndPlayReason);
+}
+
+void ARepairScrewdriver::PrepareForReturnHome()
+{
+	Disengage();
+	StopVRMode();
 }
 
 ARepairScrew* ARepairScrewdriver::GetTipScrew() const
@@ -52,12 +65,12 @@ void ARepairScrewdriver::Message(const FString& Text, const FColor& Color) const
 {
 	if (GEngine)
 	{
-		GEngine->AddOnScreenDebugMessage(-1, 2.5f, Color, FString::Printf(TEXT("[Tornavida] %s"), *Text));
+		GEngine->AddOnScreenDebugMessage(-1, 2.5f, Color, FString::Printf(TEXT("[%s] %s"), *GetName(), *Text));
 	}
 }
 
 // ------------------------------------------------------------
-// Hedef seçimi
+// Target selection
 // ------------------------------------------------------------
 bool ARepairScrewdriver::IsValidTarget(const URepairSlotComponent* Slot) const
 {
@@ -69,11 +82,12 @@ bool ARepairScrewdriver::IsValidTarget(const URepairSlotComponent* Slot) const
 	ARepairScrew* TipScrew = GetTipScrew();
 	if (!TipScrew)
 	{
-		// Uç boş: içinde vida olan delik (sökme / sıkma).
-		return Cast<ARepairScrew>(Slot->CurrentPart) != nullptr;
+		// Empty tip: a hole with a screw this tool can drive (remove / tighten).
+		const ARepairScrew* HoleScrew = Cast<ARepairScrew>(Slot->CurrentPart);
+		return HoleScrew && HoleScrew->CanBeDrivenBy(ToolTag);
 	}
 
-	// Uçta vida var: o vidayı kabul eden boş delik (takma).
+	// Screw on tip: an empty hole that accepts it (insert).
 	return Slot->CanAccept(TipScrew);
 }
 
@@ -89,7 +103,7 @@ bool ARepairScrewdriver::TryEngageFromAim()
 	HoldingHand->GetAimRay(Start, Direction);
 	const FVector End = Start + Direction * HoldingHand->TraceDistance;
 
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScrewdriverAim), false, this);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DriverAim), false, this);
 	Params.AddIgnoredActor(HoldingHand->GetOwner());
 	if (ARepairScrew* TipScrew = GetTipScrew())
 	{
@@ -99,32 +113,34 @@ bool ARepairScrewdriver::TryEngageFromAim()
 	FHitResult Hit;
 	if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Interact, Params))
 	{
-		Message(TEXT("Hedef yok - bir vidaya ya da delige bak"), FColor::Orange);
+		Message(TEXT("No target - look at a screw or a hole"), FColor::Orange);
 		return false;
 	}
 
 	if (ARepairScrew* HitScrew = Cast<ARepairScrew>(Hit.GetActor()))
 	{
-		// Serbest bir vidaya (masada / kovada) baktıysak ve uç boşsa: uca al (mıknatıs).
+		// A free screw (desk / bucket) with an empty tip: pick it onto the tip (magnet).
 		if (!GetTipScrew() && !HitScrew->CurrentSlot && !HitScrew->IsHeld())
 		{
 			if (TipSlot->AttachPart(HitScrew))
 			{
-				Message(TEXT("Vida uca alindi"), FColor::Green);
+				Message(TEXT("Screw picked onto the tip"), FColor::Green);
 				return true;
 			}
+			Message(TEXT("This tool cannot drive that screw"), FColor::Orange);
+			return false;
 		}
 
-		// Delikteki bir vidaya baktıysak onun deliğine kenetlen.
+		// A screw in a hole: engage with its hole.
 		if (IsValidTarget(HitScrew->CurrentSlot))
 		{
 			return TryEngageSlot(HitScrew->CurrentSlot);
 		}
 	}
 
-	// Değilse bakılan noktanın etrafındaki en yakın uygun delik.
+	// Otherwise the closest valid hole around the aimed point.
 	TArray<FOverlapResult> Overlaps;
-	FCollisionQueryParams OverlapParams(SCENE_QUERY_STAT(ScrewdriverSearch), false, this);
+	FCollisionQueryParams OverlapParams(SCENE_QUERY_STAT(DriverSearch), false, this);
 	World->OverlapMultiByObjectType(Overlaps, Hit.ImpactPoint, FQuat::Identity,
 		FCollisionObjectQueryParams(ECC_RepairPart), FCollisionShape::MakeSphere(EngageSearchRadius), OverlapParams);
 
@@ -159,8 +175,8 @@ bool ARepairScrewdriver::TryEngageFromAim()
 	if (!Best)
 	{
 		Message(GetTipScrew()
-			? TEXT("Yakinda bos vida deligi yok")
-			: TEXT("Yakinda vida yok (uc bos, sadece vida sokulebilir)"), FColor::Orange);
+			? TEXT("No free hole for this screw nearby")
+			: TEXT("No screw for this tool nearby"), FColor::Orange);
 		return false;
 	}
 	return TryEngageSlot(Best);
@@ -180,16 +196,17 @@ bool ARepairScrewdriver::TryEngageSlot(URepairSlotComponent* Slot)
 	bHasTwistReference = GetTwistReference(PrevTwistReference);
 
 	AlignToEngagedSlot();
+	RepairAudio::PlayRandomAt(this, EngageSounds, Slot->GetComponentLocation());
 
 	if (bVRMode)
 	{
-		Message(GetTipScrew() ? TEXT("Delige kenetlendi - saat yonunde cevir") : TEXT("Vidaya kenetlendi - saat yonunun tersine cevir: sok"), FColor::Cyan);
+		Message(GetTipScrew() ? TEXT("Engaged on hole - twist clockwise") : TEXT("Engaged on screw - twist counter-clockwise to remove"), FColor::Cyan);
 	}
 	else
 	{
 		Message(GetTipScrew()
-			? TEXT("Delige kenetlendi - YUKARI cevir: tak")
-			: TEXT("Vidaya kenetlendi - ASAGI cevir: sok, YUKARI: sik"), FColor::Cyan);
+			? TEXT("Engaged on hole - wheel UP to insert")
+			: TEXT("Engaged on screw - wheel DOWN to remove, UP to tighten"), FColor::Cyan);
 	}
 	return true;
 }
@@ -210,11 +227,11 @@ void ARepairScrewdriver::Disengage()
 }
 
 // ------------------------------------------------------------
-// Konumlandırma
+// Placement (FP only)
 // ------------------------------------------------------------
 void ARepairScrewdriver::AlignToEngagedSlot()
 {
-	// VR'da tornavida elde kalır, hizalama/sabitleme yok.
+	// In VR the tool stays in the hand: no snapping.
 	if (bVRMode || !bSnapToTargetWhenEngaged || !EngagedSlot)
 	{
 		return;
@@ -222,7 +239,7 @@ void ARepairScrewdriver::AlignToEngagedSlot()
 
 	const FVector SlotUp = EngagedSlot->GetUpVector();
 
-	// Ucun duracağı nokta: delikteki vidanın başı ya da (uçta vida varsa) vidanın boyu kadar yukarısı.
+	// Tip position: the head of the screw in the hole, or (screw on tip) one screw length above the hole.
 	FVector TipTarget = EngagedSlot->GetComponentLocation();
 	if (const ARepairScrew* HoleScrew = Cast<ARepairScrew>(EngagedSlot->CurrentPart))
 	{
@@ -233,12 +250,12 @@ void ARepairScrewdriver::AlignToEngagedSlot()
 		TipTarget += SlotUp * TipScrew->ScrewLength;
 	}
 
-	// Tornavidanın ekseni (+Z) deliğin içine baksın.
+	// Tool axis (+Z) points into the hole.
 	SetActorRotation(FRotationMatrix::MakeFromZ(-SlotUp).Rotator(), ETeleportType::TeleportPhysics);
 	const FVector TipOffset = TipSlot->GetComponentLocation() - GetActorLocation();
 	SetActorLocation(TipTarget - TipOffset, false, nullptr, ETeleportType::TeleportPhysics);
 
-	// Elden ayrılıp vidaya sabitlen (FP'de kamera dönünce kaymasın).
+	// Leave the hand and stick to the screw (so the FP camera can move freely).
 	AttachToComponent(EngagedSlot, FAttachmentTransformRules::KeepWorldTransform);
 }
 
@@ -253,18 +270,18 @@ void ARepairScrewdriver::ReturnToHand()
 	if (HoldingHand->bSnapHeldToHand)
 	{
 		SetActorRelativeLocation(FVector::ZeroVector);
-		SetActorRelativeRotation(FRotator(-90.f, 0.f, 0.f)); // uç ileri baksın
+		SetActorRelativeRotation(FRotator(-90.f, 0.f, 0.f)); // tip points forward
 	}
 }
 
 // ------------------------------------------------------------
-// Döndürme
+// Turning
 // ------------------------------------------------------------
 void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 {
 	if (!EngagedSlot)
 	{
-		Message(TEXT("Once E ile bir vidaya kenetlen"), FColor::Orange);
+		Message(TEXT("Engage on a screw first (E)"), FColor::Orange);
 		return;
 	}
 	if (FMath::IsNearlyZero(DeltaDegrees))
@@ -272,7 +289,7 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 		return;
 	}
 
-	// Cırcır: ilk belirgin dönüş yönü kilitlenir, ters yön yok sayılır.
+	// Ratchet: the first clear direction is locked, the other direction is ignored.
 	if (LockedDirection == 0)
 	{
 		DirectionAccumulator += DeltaDegrees;
@@ -290,7 +307,7 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 
 	ARepairScrew* HoleScrew = Cast<ARepairScrew>(EngagedSlot->CurrentPart);
 
-	// --- Delikte vida var: sık ya da sök ---
+	// --- Screw in the hole: tighten or remove ---
 	if (HoleScrew)
 	{
 		const bool bWasTight = HoleScrew->IsTight();
@@ -298,15 +315,15 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 
 		if (HoleScrew->TurnDegrees <= 0.f && LockedDirection < 0)
 		{
-			// Tamamen söküldü: vida uca geçer.
+			// Fully removed: the screw moves to the tip.
 			EngagedSlot->DetachPart();
 			if (TipSlot->AttachPart(HoleScrew))
 			{
-				Message(TEXT("Vida cikti - uca yapisti"), FColor::Green);
+				Message(TEXT("Screw out - stuck to the tip"), FColor::Green);
 			}
 			else
 			{
-				EngagedSlot->ForceAttachPart(HoleScrew); // olmaması gereken durum: geri koy
+				EngagedSlot->ForceAttachPart(HoleScrew); // should not happen: put it back
 			}
 			Disengage();
 			return;
@@ -314,14 +331,14 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 
 		if (!bWasTight && HoleScrew->IsTight())
 		{
-			Message(TEXT("Vida tam sikildi"), FColor::Green);
+			Message(TEXT("Screw fully tightened"), FColor::Green);
 		}
 
-		AlignToEngagedSlot(); // vida yükselip alçaldıkça uç onu takip etsin
+		AlignToEngagedSlot(); // FP: follow the screw head while it moves
 		return;
 	}
 
-	// --- Uçta vida var, delik boş: takma ---
+	// --- Screw on the tip, empty hole: insert ---
 	ARepairScrew* TipScrew = GetTipScrew();
 	if (TipScrew && LockedDirection > 0)
 	{
@@ -333,19 +350,19 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 			{
 				TipScrew->SetTurnDegrees(PendingInsertDegrees);
 				PendingInsertDegrees = 0.f;
-				Message(TEXT("Vida delige girdi - sikmaya devam"), FColor::Green);
+				Message(TEXT("Screw entered the hole - keep tightening"), FColor::Green);
 				AlignToEngagedSlot();
 			}
 			else
 			{
-				TipSlot->ForceAttachPart(TipScrew); // delik kilitlendiyse geri al
+				TipSlot->ForceAttachPart(TipScrew); // the hole got locked: take it back
 				Disengage();
 			}
 		}
 		return;
 	}
 
-	// Ne vida ne delik kaldı.
+	// Nothing left to do.
 	Disengage();
 }
 
@@ -370,7 +387,7 @@ void ARepairScrewdriver::HandleGrab_Implementation(URepairHandComponent* Hand)
 
 	if (Hand && Hand->bSnapHeldToHand)
 	{
-		SetActorRelativeRotation(FRotator(-90.f, 0.f, 0.f)); // FP: uç ileri baksın
+		SetActorRelativeRotation(FRotator(-90.f, 0.f, 0.f)); // FP: tip points forward
 	}
 
 	if (Hand && Hand->GrabMode == ERepairGrabMode::Proximity)
@@ -401,7 +418,7 @@ void ARepairScrewdriver::HandleUse_Implementation(bool bPressed)
 	if (IsEngaged())
 	{
 		Disengage();
-		Message(TEXT("Ayrildi"));
+		Message(TEXT("Disengaged"));
 	}
 	else
 	{
@@ -410,7 +427,7 @@ void ARepairScrewdriver::HandleUse_Implementation(bool bPressed)
 }
 
 // ------------------------------------------------------------
-// VR modu: sadece VR elindeyken çalışan timer
+// VR mode: a timer that only runs while held by a VR hand
 // ------------------------------------------------------------
 void ARepairScrewdriver::StartVRMode()
 {
@@ -432,15 +449,9 @@ void ARepairScrewdriver::StopVRMode()
 	bHasTwistReference = false;
 }
 
-void ARepairScrewdriver::EndPlay(const EEndPlayReason::Type EndPlayReason)
-{
-	StopVRMode();
-	Super::EndPlay(EndPlayReason);
-}
-
 FVector ARepairScrewdriver::GetToolAxis() const
 {
-	return PartMesh->GetUpVector(); // tornavida ekseni = mesh +Z, uç bu yönde
+	return PartMesh->GetUpVector(); // tool axis = mesh +Z, tip in that direction
 }
 
 FVector ARepairScrewdriver::GetTipTargetPoint(const URepairSlotComponent* Slot) const
@@ -463,10 +474,9 @@ bool ARepairScrewdriver::GetTwistReference(FVector& OutRef) const
 	{
 		return false;
 	}
-	// Tornavidanın yan ekseni, delik eksenine dik düzleme izdüşürülmüş hali.
+	// The tool's side axis projected onto the plane perpendicular to the hole axis.
 	const FVector Axis = EngagedSlot->GetUpVector();
-	const FVector Side = PartMesh->GetForwardVector();
-	OutRef = FVector::VectorPlaneProject(Side, Axis);
+	OutRef = FVector::VectorPlaneProject(PartMesh->GetForwardVector(), Axis);
 	if (OutRef.SizeSquared() < KINDA_SMALL_NUMBER)
 	{
 		OutRef = FVector::VectorPlaneProject(PartMesh->GetRightVector(), Axis);
@@ -482,7 +492,7 @@ bool ARepairScrewdriver::TryVRMagnet()
 		return false;
 	}
 
-	// Kovanın içindeyken yakalama (az önce bırakılan vidayı geri almasın).
+	// Not inside the bucket (otherwise the screw that was just dropped is picked again).
 	TArray<AActor*> Buckets;
 	PartMesh->GetOverlappingActors(Buckets, ARepairScrewBucket::StaticClass());
 	if (Buckets.Num() > 0)
@@ -492,7 +502,7 @@ bool ARepairScrewdriver::TryVRMagnet()
 
 	const FVector Tip = TipSlot->GetComponentLocation();
 	TArray<FOverlapResult> Overlaps;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScrewdriverMagnet), false, this);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DriverMagnet), false, this);
 	World->OverlapMultiByObjectType(Overlaps, Tip, FQuat::Identity,
 		FCollisionObjectQueryParams(ECC_RepairPart), FCollisionShape::MakeSphere(VRMagnetDistance + 3.f), Params);
 
@@ -504,7 +514,7 @@ bool ARepairScrewdriver::TryVRMagnet()
 		{
 			if (TipSlot->AttachPart(Screw))
 			{
-				Message(TEXT("Vida uca alindi"), FColor::Green);
+				Message(TEXT("Screw picked onto the tip"), FColor::Green);
 				return true;
 			}
 		}
@@ -524,7 +534,7 @@ void ARepairScrewdriver::VRUpdate()
 	const FVector Tip = TipSlot->GetComponentLocation();
 	const FVector ToolAxis = GetToolAxis();
 
-	// Soğuma: az önce ayrıldığımız delikten yeterince uzaklaştık mı?
+	// Cooldown: did we move far enough from the hole we just left?
 	if (URepairSlotComponent* Cooling = CooldownSlot.Get())
 	{
 		if (FVector::Dist(Tip, Cooling->GetComponentLocation()) > VRDisengageDistance + 2.f)
@@ -533,7 +543,7 @@ void ARepairScrewdriver::VRUpdate()
 		}
 	}
 
-	// --- Kenetli: ayrılma kontrolü + bilek dönüşü ---
+	// --- Engaged: disengage check + wrist twist ---
 	if (EngagedSlot)
 	{
 		const float Dist = FVector::Dist(Tip, GetTipTargetPoint(EngagedSlot));
@@ -553,7 +563,7 @@ void ARepairScrewdriver::VRUpdate()
 				const float SignedRad = FMath::Atan2(
 					FVector::DotProduct(FVector::CrossProduct(PrevTwistReference, CurrentRef), SlotAxis),
 					FVector::DotProduct(PrevTwistReference, CurrentRef));
-				// Yukarıdan bakınca saat yönü = sıkma (eksen etrafında negatif dönüş).
+				// Clockwise seen from above = tighten (negative rotation around the axis).
 				const float TightenDegrees = -FMath::RadiansToDegrees(SignedRad);
 				PrevTwistReference = CurrentRef;
 				if (FMath::Abs(TightenDegrees) > 0.05f)
@@ -570,14 +580,14 @@ void ARepairScrewdriver::VRUpdate()
 		return;
 	}
 
-	// --- Kenetli değil: önce mıknatıs, sonra yakındaki hedef ---
+	// --- Not engaged: magnet first, then a nearby target ---
 	if (TryVRMagnet())
 	{
 		return;
 	}
 
 	TArray<FOverlapResult> Overlaps;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScrewdriverVRSearch), false, this);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DriverVRSearch), false, this);
 	World->OverlapMultiByObjectType(Overlaps, Tip, FQuat::Identity,
 		FCollisionObjectQueryParams(ECC_RepairPart), FCollisionShape::MakeSphere(EngageSearchRadius), Params);
 

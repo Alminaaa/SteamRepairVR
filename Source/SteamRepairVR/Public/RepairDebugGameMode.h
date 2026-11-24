@@ -1,5 +1,5 @@
-﻿// SteamRepairVR - Debug (VR'sız) test için GameMode
-// Kullanım: test haritasında World Settings -> GameMode Override -> RepairDebugGameMode
+// SteamRepairVR - Game mode for testing without VR.
+// Use: test level -> World Settings -> GameMode Override -> RepairDebugGameMode
 
 #pragma once
 

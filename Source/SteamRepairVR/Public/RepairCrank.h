@@ -1,15 +1,15 @@
-﻿// SteamRepairVR - Çevirme kolu
+// SteamRepairVR - Hand crank.
 //
-// Bir ana objenin slotuna takılı kol. Takılıyken tutulunca yerinden çıkmaz,
-// el onu "kavrar"; döndürme girdisi kolu slotun Z ekseni etrafında çevirir
-// ve ana objeye (HandleCrankInput) iletilir. Lamba bunu ışık için kullanır.
-// Takılı değilken normal bir parça gibi taşınabilir.
+// A crank mounted in a slot of a repairable object. Grabbing a mounted crank does not
+// remove it, the hand just holds it; rotation input turns it around the slot's Z axis
+// and is forwarded to the object (HandleCrankInput). Machines use it to run.
+// When not mounted it is a normal part that can be carried around.
 //
-// FP: kola bakıp sol tık (kavra) -> tekerlekle çevir -> sol tık (bırak).
-// VR: kolu grip ile tut ve elini kol ekseni etrafında döndür. El çok uzaklaşırsa kol bırakılır.
-//     El takibi SADECE kol VR elinde tutulurken çalışan bir timer ile yapılır.
-// Varsayılan görünüm: 30 cm'lik çubuk, AttachPoint (dönme merkezi) bir ucunda.
-// Kol slotunun Z ekseni dönme ekseni olur (objenin yanından dışarı bakmalı).
+// FP: look at the crank, left click (hold) -> mouse wheel to turn -> left click (let go).
+// VR: grip the crank and move the hand in a circle around its axis. The crank is released
+//     if the hand moves too far. Hand tracking runs on a timer ONLY while held in VR.
+// Default look: 30 cm bar, the AttachPoint (rotation centre) at one end.
+// The crank slot's Z axis is the rotation axis (should point out of the object's side).
 
 #pragma once
 
@@ -25,18 +25,18 @@ class STEAMREPAIRVR_API ARepairCrank : public ARepairPart
 public:
 	ARepairCrank();
 
-	/** Toplam çevrilme açısı (derece). */
+	/** Total crank angle (degrees). */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|Crank|State")
 	float CrankAngle = 0.f;
 
 	UFUNCTION(BlueprintPure, Category = "Repair|Crank")
 	bool IsMounted() const { return CurrentSlot != nullptr; }
 
-	/** VR el takibi sıklığı (saniye). */
+	/** VR hand tracking interval (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank|VR")
 	float VRUpdateInterval = 1.f / 45.f;
 
-	/** El kol merkezinden bu kadar uzaklaşınca kol bırakılır (cm). */
+	/** The crank is released when the hand is this far from its centre (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank|VR")
 	float VRReleaseDistance = 45.f;
 
@@ -59,9 +59,8 @@ private:
 	void VRUpdate();
 	bool GetHandReference(FVector& OutRef) const;
 
+	FTransform SeatedRelativeTransform = FTransform::Identity;
 	FTimerHandle VRTimer;
 	FVector PrevHandReference = FVector::ZeroVector;
 	bool bHasHandReference = false;
-
-	FTransform SeatedRelativeTransform = FTransform::Identity;
 };

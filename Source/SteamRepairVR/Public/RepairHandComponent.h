@@ -1,9 +1,9 @@
-﻿// SteamRepairVR - El
+// SteamRepairVR - Hand.
 //
-// Hem FP debug karakterinde hem VR pawn'da aynı "el" component'i kullanılır.
-//   - FP:  GrabMode = Trace     (kameradan ileri ışın atar)
-//   - VR:  GrabMode = Proximity (elin etrafındaki en yakın objeyi alır)
-// El, objelerle sadece IRepairInteractable üzerinden konuşur.
+// The same hand component is used by the FP debug character and by the VR pawn.
+//   - FP: GrabMode = Trace     (line trace forward from the camera)
+//   - VR: GrabMode = Proximity (closest grabbable object around the hand)
+// The hand only talks to objects through IRepairInteractable.
 
 #pragma once
 
@@ -14,9 +14,9 @@
 UENUM(BlueprintType)
 enum class ERepairGrabMode : uint8
 {
-	/** Bakılan yöne ışın atar (FP debug). */
+	/** Line trace in the look direction (FP debug). */
 	Trace,
-	/** Elin etrafındaki en yakın objeyi alır (VR). */
+	/** Closest object around the hand (VR). */
 	Proximity
 };
 
@@ -28,73 +28,73 @@ class STEAMREPAIRVR_API URepairHandComponent : public USceneComponent
 public:
 	URepairHandComponent();
 
-	// ---------- Ayarlar ----------
+	// ---------- Settings ----------
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand")
 	ERepairGrabMode GrabMode = ERepairGrabMode::Proximity;
 
-	/** Trace modunda ışın uzunluğu (cm). */
+	/** Trace mode: ray length (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand")
 	float TraceDistance = 250.f;
 
-	/** Proximity modunda yakalama yarıçapı (cm). */
+	/** Proximity mode: grab radius (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand")
 	float GrabRadius = 10.f;
 
-	/** True: tutulan obje elin tam önüne gelir (FP). False: olduğu yerde ele bağlanır (VR). */
+	/** True: the held object jumps in front of the hand (FP). False: attached where it was grabbed (VR). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand")
 	bool bSnapHeldToHand = false;
 
-	/** Bu elle bırakılan parça için slotların snap mesafesine eklenen tolerans (cm). FP'de büyük, VR'da 0. */
+	/** Tolerance added to slot snap radius for parts released by this hand (cm). Big in FP, small in VR. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand", meta = (ClampMin = "0.0"))
 	float SnapAssist = 0.f;
 
-	/** Trace modunda ışının çıkış noktası (FP'de kamera). Boşsa elin kendisi. */
+	/** Trace mode: where the ray starts (camera in FP). Empty = the hand itself. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand")
 	TObjectPtr<USceneComponent> TraceOrigin;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand|Debug")
 	bool bDrawDebug = false;
 
-	// ---------- Durum ----------
+	// ---------- State ----------
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair Hand|State")
 	TObjectPtr<AActor> HeldActor;
 
-	// ---------- Fonksiyonlar ----------
+	// ---------- Functions ----------
 
 	UFUNCTION(BlueprintPure, Category = "Repair Hand")
 	bool IsHolding() const { return IsValid(HeldActor); }
 
-	/** Bir şey tutmayı dene. Başarılıysa true. */
+	/** Try to grab something. True on success. */
 	UFUNCTION(BlueprintCallable, Category = "Repair Hand")
 	bool TryGrab();
 
-	/** Tutulanı bırak. */
+	/** Release what is held. */
 	UFUNCTION(BlueprintCallable, Category = "Repair Hand")
 	void Release();
 
-	/** Elde bir şey varsa bırak, yoksa tutmayı dene (FP tek tuş). */
+	/** Release if holding, otherwise try to grab (single FP button). */
 	UFUNCTION(BlueprintCallable, Category = "Repair Hand")
 	void ToggleGrab();
 
-	/** Elin kendisini döndürür, tutulan obje de döner (FP inceleme). */
+	/** Rotates the hand itself, the held object follows (FP inspect). */
 	UFUNCTION(BlueprintCallable, Category = "Repair Hand")
 	void RotateHeld(FRotator DeltaRotation);
 
-	/** Tutulan objeye döndürme girdisi gönderir (tornavida vb.). */
+	/** Sends rotation input to the held object (screwdriver, crank, hatch). */
 	UFUNCTION(BlueprintCallable, Category = "Repair Hand")
 	void ApplyRotationToHeld(float DeltaDegrees);
 
-	/** Tutulan objeye "kullan" girdisi gönderir. */
+	/** Sends "use" input to the held object. */
 	UFUNCTION(BlueprintCallable, Category = "Repair Hand")
 	void UseHeld(bool bPressed);
 
-	/** Elin "nişan" ışını (Trace modunda kamera, değilse elin kendisi). */
+	/** The hand's aim ray (camera in Trace mode, otherwise the hand itself). */
 	UFUNCTION(BlueprintPure, Category = "Repair Hand")
 	void GetAimRay(FVector& OutStart, FVector& OutDirection) const;
 
-	/** Obje başka bir ele geçtiğinde çağrılır: bırakmadan unut. */
+	/** Called when the object moves to another hand: forget it without releasing. */
 	void ForgetHeld() { HeldActor = nullptr; }
 
 protected:

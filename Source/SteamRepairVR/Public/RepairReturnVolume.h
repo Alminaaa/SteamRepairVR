@@ -1,10 +1,11 @@
-﻿// SteamRepairVR - Geri getirme alanı
+// SteamRepairVR - Return volume (floor safety net).
 //
-// Yere (bu kutunun içine) düşen tamir parçaları ReturnPoint'e ışınlanır,
-// vidalar ise (ScrewBucket seçiliyse) kovaya konur. Tick yok: sadece overlap.
+// Repair parts that fall into this box (the floor) are teleported to ReturnPoint,
+// screws go into the selected bucket and tools go back to their home spot.
+// No tick: overlap only.
 //
-// Kurulum: kutuyu zemine yay (masanın altı / etrafı), ReturnPoint'i masanın üstüne taşı,
-// Details'ta Screw Bucket olarak sahnedeki kovayı seç.
+// Setup: stretch the box over the floor (under / around the desk), move ReturnPoint
+// onto the desk, pick the bucket in the level as Screw Bucket.
 
 #pragma once
 
@@ -27,15 +28,15 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Return")
 	TObjectPtr<UBoxComponent> Trigger;
 
-	/** Düşen parçaların ışınlanacağı nokta. */
+	/** Where fallen parts are teleported. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Return")
 	TObjectPtr<USceneComponent> ReturnPoint;
 
-	/** Düşen vidalar bu kovaya gider (boşsa vidalar da ReturnPoint'e). */
+	/** Fallen screws go into this bucket (empty = screws go to ReturnPoint too). */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Repair|Return")
 	TObjectPtr<ARepairScrewBucket> ScrewBucket;
 
-	/** Işınlanan parçalar üst üste binmesin diye rastgele dağılma yarıçapı (cm). */
+	/** Random spread so returned parts do not stack inside each other (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Return")
 	float ReturnScatter = 15.f;
 

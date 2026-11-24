@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - VR eller ve input
+// SteamRepairVR - VR hands and input.
 
 #include "RepairVRInputComponent.h"
 
@@ -10,13 +10,14 @@
 #include "InputAction.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+#include "RepairGogglesComponent.h"
 #include "RepairHandComponent.h"
 
 URepairVRInputComponent::URepairVRInputComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
-	// Template'in input aksiyonları (Content/XRFramework/Input/...).
+	// The template's input actions (Content/XRFramework/Input/...).
 	static ConstructorHelpers::FObjectFinder<UInputAction> GrabLP(TEXT("/Game/XRFramework/Input/Actions/IA_Grab_Left_Pressed.IA_Grab_Left_Pressed"));
 	static ConstructorHelpers::FObjectFinder<UInputAction> GrabLR(TEXT("/Game/XRFramework/Input/Actions/IA_Grab_Left_Released.IA_Grab_Left_Released"));
 	static ConstructorHelpers::FObjectFinder<UInputAction> GrabRP(TEXT("/Game/XRFramework/Input/Actions/IA_Grab_Right_Pressed.IA_Grab_Right_Pressed"));
@@ -39,7 +40,12 @@ void URepairVRInputComponent::BeginPlay()
 	LeftHand = CreateHand(LeftControllerName, TEXT("RepairHand_Left"));
 	RightHand = CreateHand(RightControllerName, TEXT("RepairHand_Right"));
 
-	// Pawn'ın input component'i possess sırasında oluşur; hazır olana kadar kısa aralıklarla dene.
+	if (AActor* OwnerActor = GetOwner())
+	{
+		Goggles = OwnerActor->FindComponentByClass<URepairGogglesComponent>();
+	}
+
+	// The pawn's input component is created on possession; retry until it exists.
 	TryBindInput();
 }
 
@@ -60,7 +66,7 @@ URepairHandComponent* URepairVRInputComponent::CreateHand(FName ControllerName, 
 		return nullptr;
 	}
 
-	// Kontrolcü component'ini isimle bul.
+	// Find the controller component by name.
 	USceneComponent* Controller = nullptr;
 	TInlineComponentArray<USceneComponent*> SceneComponents(OwnerActor);
 	for (USceneComponent* Comp : SceneComponents)
@@ -74,7 +80,7 @@ URepairHandComponent* URepairVRInputComponent::CreateHand(FName ControllerName, 
 
 	if (!Controller)
 	{
-		const FString Msg = FString::Printf(TEXT("[RepairVR] '%s' adinda kontrolcu bulunamadi! Pawn'daki component ismini kontrol et."), *ControllerName.ToString());
+		const FString Msg = FString::Printf(TEXT("[RepairVR] no controller named '%s'! Check the component name on the pawn."), *ControllerName.ToString());
 		UE_LOG(LogTemp, Error, TEXT("%s"), *Msg);
 		if (GEngine)
 		{
@@ -108,7 +114,7 @@ void URepairVRInputComponent::TryBindInput()
 
 	if (!Input)
 	{
-		// Henüz hazır değil: 0.25 sn sonra tekrar (en fazla ~10 sn).
+		// Not ready yet: try again in 0.25 s (up to ~10 s).
 		if (++BindAttempts <= 40)
 		{
 			if (UWorld* World = GetWorld())
@@ -118,7 +124,7 @@ void URepairVRInputComponent::TryBindInput()
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("[RepairVR] Pawn'in Enhanced Input component'i bulunamadi, VR input baglanamadi."));
+			UE_LOG(LogTemp, Error, TEXT("[RepairVR] the pawn has no Enhanced Input component, VR input not bound."));
 		}
 		return;
 	}
@@ -145,23 +151,61 @@ void URepairVRInputComponent::TryBindInput()
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[RepairVR] Locomotion Action secilmemis - joystick ile yurume kapali."));
+		UE_LOG(LogTemp, Warning, TEXT("[RepairVR] Locomotion Action not set - stick walking is off."));
 	}
 
 	bInputBound = true;
-	UE_LOG(LogTemp, Log, TEXT("[RepairVR] VR input baglandi."));
+	UE_LOG(LogTemp, Log, TEXT("[RepairVR] VR input bound."));
 }
 
 // ------------------------------------------------------------
-// Grip -> tut / bırak
+// Grip -> grab / release (right grip at the head -> goggles)
 // ------------------------------------------------------------
-void URepairVRInputComponent::GrabLeft()     { if (LeftHand)  { LeftHand->TryGrab(); } }
-void URepairVRInputComponent::ReleaseLeft()  { if (LeftHand)  { LeftHand->Release(); } }
-void URepairVRInputComponent::GrabRight()    { if (RightHand) { RightHand->TryGrab(); } }
-void URepairVRInputComponent::ReleaseRight() { if (RightHand) { RightHand->Release(); } }
+void URepairVRInputComponent::GrabLeft()
+{
+	if (LeftHand)
+	{
+		LeftHand->TryGrab();
+	}
+}
+
+void URepairVRInputComponent::ReleaseLeft()
+{
+	if (LeftHand)
+	{
+		LeftHand->Release();
+	}
+}
+
+void URepairVRInputComponent::GrabRight()
+{
+	if (!RightHand)
+	{
+		return;
+	}
+	// Empty right hand at the head = goggles gesture (finished on release).
+	if (Goggles && !RightHand->IsHolding() && Goggles->BeginGesture(RightHand))
+	{
+		return;
+	}
+	RightHand->TryGrab();
+}
+
+void URepairVRInputComponent::ReleaseRight()
+{
+	if (!RightHand)
+	{
+		return;
+	}
+	if (Goggles && Goggles->EndGesture(RightHand))
+	{
+		return;
+	}
+	RightHand->Release();
+}
 
 // ------------------------------------------------------------
-// Joystick -> yürüme (bakılan yöne göre). Sadece stick itildiği karelerde çalışır.
+// Stick -> walking in the look direction. Runs only on frames the stick is pushed.
 // ------------------------------------------------------------
 void URepairVRInputComponent::Locomotion(const FInputActionValue& Value)
 {
@@ -178,10 +222,10 @@ void URepairVRInputComponent::Locomotion(const FInputActionValue& Value)
 	{
 		return;
 	}
-	// Ölü bölgeden sonrası 0..1 arasına yeniden ölçeklensin (yumuşak başlangıç).
+	// Rescale the part after the dead zone to 0..1 (smooth start).
 	Stick = Stick / Magnitude * FMath::Clamp((Magnitude - StickDeadzone) / (1.f - StickDeadzone), 0.f, 1.f);
 
-	// Yön: başın baktığı yön (sadece yatay düzlemde).
+	// Direction: where the head looks (horizontal only).
 	const UCameraComponent* Camera = OwnerActor->FindComponentByClass<UCameraComponent>();
 	const float Yaw = Camera ? Camera->GetComponentRotation().Yaw : OwnerActor->GetActorRotation().Yaw;
 	const FRotationMatrix YawMatrix(FRotator(0.f, Yaw, 0.f));
@@ -193,7 +237,7 @@ void URepairVRInputComponent::Locomotion(const FInputActionValue& Value)
 }
 
 // ------------------------------------------------------------
-// Tetik -> HandleUse (eşikli, titremesiz)
+// Trigger -> HandleUse (with thresholds, no flicker)
 // ------------------------------------------------------------
 void URepairVRInputComponent::UpdateUse(URepairHandComponent* Hand, bool& bPressedState, float AxisValue)
 {

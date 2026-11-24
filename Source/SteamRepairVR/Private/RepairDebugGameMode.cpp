@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - Debug (VR'sız) test için GameMode
+// SteamRepairVR - Game mode for testing without VR.
 
 #include "RepairDebugGameMode.h"
 

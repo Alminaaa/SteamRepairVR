@@ -1,14 +1,14 @@
-﻿// SteamRepairVR - Geri getirme alanı
+// SteamRepairVR - Return volume (floor safety net).
 
 #include "RepairReturnVolume.h"
 
 #include "Components/BoxComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "RepairCollision.h"
 #include "RepairPart.h"
 #include "RepairScrew.h"
 #include "RepairScrewBucket.h"
+#include "RepairTool.h"
 
 ARepairReturnVolume::ARepairReturnVolume()
 {
@@ -41,9 +41,15 @@ void ARepairReturnVolume::HandleTriggerBeginOverlap(UPrimitiveComponent* Overlap
 {
 	ARepairPart* Part = Cast<ARepairPart>(OtherActor);
 
-	// Sadece serbest düşen parçalar: elde, slotta ya da bir şeye bağlı olanlar değil.
+	// Only freely falling parts: not held, not in a slot, not attached to anything.
 	if (!Part || Part->IsHeld() || Part->CurrentSlot || Part->GetAttachParentActor())
 	{
+		return;
+	}
+
+	if (ARepairTool* Tool = Cast<ARepairTool>(Part))
+	{
+		Tool->ReturnHome();
 		return;
 	}
 
@@ -57,15 +63,11 @@ void ARepairReturnVolume::HandleTriggerBeginOverlap(UPrimitiveComponent* Overlap
 	}
 
 	const FVector2D Scatter = FMath::RandPointInCircle(ReturnScatter);
-	const FVector Target = ReturnPoint->GetComponentLocation() + FVector(Scatter.X, Scatter.Y, 0.f);
-
-	Part->PartMesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
-	Part->PartMesh->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-	Part->SetActorLocation(Target, false, nullptr, ETeleportType::TeleportPhysics);
+	Part->TeleportPartTo(ReturnPoint->GetComponentLocation() + FVector(Scatter.X, Scatter.Y, 0.f));
 
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::White,
-			FString::Printf(TEXT("[Geri getirme] %s masaya dondu"), *Part->GetName()));
+			FString::Printf(TEXT("[Return] %s returned to the desk"), *Part->GetName()));
 	}
 }

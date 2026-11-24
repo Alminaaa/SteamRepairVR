@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - Çevirme kolu
+// SteamRepairVR - Hand crank.
 
 #include "RepairCrank.h"
 
@@ -6,17 +6,23 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
-#include "RepairableBase.h"
 #include "RepairHandComponent.h"
 #include "RepairSlotComponent.h"
+#include "RepairableBase.h"
 
 ARepairCrank::ARepairCrank()
 {
-	// Varsayılan görünüm: 3 x 30 x 3 cm çubuk (küp mesh, ARepairPart'tan geliyor).
+	// Default look: 3 x 30 x 3 cm bar (cube mesh from ARepairPart).
 	PartMesh->SetRelativeScale3D(FVector(0.03f, 0.3f, 0.03f));
 
-	// Dönme merkezi çubuğun bir ucunda (küpün -Y yüzü = -50 birim).
+	// Rotation centre at one end of the bar (cube -Y face = -50 units).
 	AttachPoint->SetRelativeLocation(FVector(0.f, -50.f, 0.f));
+}
+
+void ARepairCrank::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	StopVRMode();
+	Super::EndPlay(EndPlayReason);
 }
 
 void ARepairCrank::SnapToSlot(URepairSlotComponent* Slot)
@@ -32,13 +38,13 @@ void ARepairCrank::UpdateVisual()
 	{
 		return;
 	}
-	// Slotun Z ekseni etrafında, slot merkezinden (AttachPoint) döndür.
+	// Rotate around the slot's Z axis, around the slot centre (AttachPoint).
 	SetActorRelativeTransform(SeatedRelativeTransform * FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(CrankAngle))));
 }
 
 bool ARepairCrank::CanGrab_Implementation(URepairHandComponent* Hand)
 {
-	// Takılıyken her zaman kavranabilir (yerinden çıkmaz).
+	// Mounted: can always be held (it does not come off).
 	return IsMounted() ? !IsHeld() : Super::CanGrab_Implementation(Hand);
 }
 
@@ -50,16 +56,17 @@ void ARepairCrank::HandleGrab_Implementation(URepairHandComponent* Hand)
 		return;
 	}
 
-	// Takılı kol: yerinde kalır, el sadece kavrar.
+	// Mounted crank: stays in place, the hand just holds it.
 	HoldingHand = Hand;
+	bHasBeenHandled = true;
 	if (Hand && Hand->GrabMode == ERepairGrabMode::Proximity)
 	{
 		StartVRMode();
-		return; // VR'da ekrana yazı gerekmez
+		return;
 	}
 	if (GEngine)
 	{
-		GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Cyan, TEXT("[Kol] Kavrandi - tekerlekle cevir, birakmak icin tekrar tikla"));
+		GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Cyan, TEXT("[Crank] held - turn with the mouse wheel, click again to let go"));
 	}
 }
 
@@ -96,7 +103,7 @@ void ARepairCrank::TurnBy(float DeltaDegrees)
 }
 
 // ------------------------------------------------------------
-// VR: elin kol ekseni etrafındaki açısı
+// VR: angle of the hand around the crank axis
 // ------------------------------------------------------------
 void ARepairCrank::StartVRMode()
 {
@@ -116,12 +123,6 @@ void ARepairCrank::StopVRMode()
 	bHasHandReference = false;
 }
 
-void ARepairCrank::EndPlay(const EEndPlayReason::Type EndPlayReason)
-{
-	StopVRMode();
-	Super::EndPlay(EndPlayReason);
-}
-
 bool ARepairCrank::GetHandReference(FVector& OutRef) const
 {
 	if (!HoldingHand || !CurrentSlot)
@@ -131,7 +132,7 @@ bool ARepairCrank::GetHandReference(FVector& OutRef) const
 	const FVector Pivot = CurrentSlot->GetComponentLocation();
 	const FVector Axis = CurrentSlot->GetUpVector();
 	OutRef = FVector::VectorPlaneProject(HoldingHand->GetComponentLocation() - Pivot, Axis);
-	// El eksene çok yakınsa açı güvenilmez.
+	// Too close to the axis: the angle is not reliable.
 	if (OutRef.SizeSquared() < 4.f)
 	{
 		return false;
@@ -147,10 +148,10 @@ void ARepairCrank::VRUpdate()
 		return;
 	}
 
-	// El çok uzaklaştıysa kolu bırak.
+	// Hand too far: let go of the crank.
 	if (FVector::Dist(HoldingHand->GetComponentLocation(), CurrentSlot->GetComponentLocation()) > VRReleaseDistance)
 	{
-		HoldingHand->Release(); // HandleRelease -> StopVRMode
+		HoldingHand->Release(); // -> HandleRelease -> StopVRMode
 		return;
 	}
 

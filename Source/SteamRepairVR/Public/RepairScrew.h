@@ -1,14 +1,15 @@
-﻿// SteamRepairVR - Vida
+// SteamRepairVR - Screw / bolt (any fastener that is driven by a tool).
 //
-// Durumlar:
-//   Serbest      : masada / kovada / elde. Elle tutulabilir.
-//   Tornavida ucu: tornavidanın ucunda. Elle alınabilir ya da uç kovaya sokulunca kovaya düşer.
-//   Delikte      : bir vida slotunda. ELLE ALINAMAZ, sadece tornavidayla sökülür.
-//                  TurnDegrees 0..(RequiredTurns*360). Max'a ulaşınca "sıkı" sayılır.
+// States:
+//   Free     : on the desk / in the bucket / in a hand. Can be grabbed.
+//   On tool  : on the tool tip. Can be taken by hand, or dropped into the bucket.
+//   In hole  : in a screw slot. CANNOT be grabbed by hand, only removed with the tool.
+//              TurnDegrees goes 0..(RequiredTurns*360). At max it counts as "tight".
 //
-// Elle bırakılan vida sadece tornavida ucuna oturur; deliğe elle takılamaz.
-// Yön: vidanın +Z'si (başı) slotun +Z'si yönünde, gövdesi deliğin içine doğru.
-// Delik slotunun Z ekseni yüzeyden DIŞARI bakmalı.
+// A screw released by hand only lands on a tool tip; it never goes into a hole by hand.
+// RequiredToolTag decides which tool drives it (screw: Tool.Screwdriver, bolt: Tool.Wrench).
+// Orientation: the screw's +Z (head) follows the slot's +Z, the body goes into the hole.
+// A screw hole slot's Z axis must point OUT of the surface.
 
 #pragma once
 
@@ -24,19 +25,31 @@ class STEAMREPAIRVR_API ARepairScrew : public ARepairPart
 public:
 	ARepairScrew();
 
-	/** Tamamen sıkmak / sökmek için kaç tam tur gerekiyor. */
+	/** Tool needed to drive this fastener (Tool.Screwdriver / Tool.Wrench). Empty = any tool. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair|Screw")
+	FGameplayTag RequiredToolTag;
+
+	/** Full turns needed to tighten / remove it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair|Screw", meta = (ClampMin = "1"))
 	int32 RequiredTurns = 3;
 
-	/** Gevşekken vida başının yüzeyden ne kadar dışarıda durduğu (cm). Sadece görsel. */
+	/** How far the head sticks out when loose (cm). Visual only. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair|Screw", meta = (ClampMin = "0.0"))
 	float LooseRaiseDistance = 1.5f;
 
-	/** Vidanın boyu (cm). Tornavida takarken ucun nerede duracağını belirler. */
+	/** Length of the screw (cm). Decides where the tool tip waits when inserting. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair|Screw", meta = (ClampMin = "0.0"))
 	float ScrewLength = 4.f;
 
-	/** Delikteyken ne kadar döndürüldüğü (derece). */
+	/** Played on every completed turn. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screw|Audio")
+	TArray<TObjectPtr<USoundBase>> TurnSounds;
+
+	/** Played when fully tightened. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screw|Audio")
+	TArray<TObjectPtr<USoundBase>> TightSounds;
+
+	/** Current rotation while in a hole (degrees). */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|Screw|State")
 	float TurnDegrees = 0.f;
 
@@ -52,11 +65,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Repair|Screw")
 	bool IsTight() const { return IsInHole() && TurnDegrees >= GetMaxDegrees() - KINDA_SMALL_NUMBER; }
 
-	/** Kaç tam tur takılı (0..RequiredTurns). */
+	/** Completed full turns (0..RequiredTurns). */
 	UFUNCTION(BlueprintPure, Category = "Repair|Screw")
 	int32 GetCompletedTurns() const { return FMath::FloorToInt((TurnDegrees + 0.5f) / 360.f); }
 
-	/** Delikteyken dönüş miktarını ayarla (görsel + tamir durumu güncellenir). */
+	/** Can a tool with this tag drive this fastener? */
+	UFUNCTION(BlueprintPure, Category = "Repair|Screw")
+	bool CanBeDrivenBy(const FGameplayTag& ToolTag) const
+	{
+		return !RequiredToolTag.IsValid() || !ToolTag.IsValid() || ToolTag.MatchesTagExact(RequiredToolTag);
+	}
+
+	/** Set the rotation while in a hole (visual + repair state are updated). */
 	void SetTurnDegrees(float NewDegrees, bool bSilent = false);
 
 	// ---------- ARepairPart ----------
@@ -65,11 +85,13 @@ public:
 	virtual bool CanUseSlot(const URepairSlotComponent* Slot) const override;
 	virtual void SnapToSlot(URepairSlotComponent* Slot) override;
 	virtual void InitializeAsPreinstalled() override;
-	virtual void HandleRelease_Implementation(URepairHandComponent* Hand) override;
+
+protected:
+	virtual void HandleDroppedFree() override;
 
 private:
 	void UpdateVisual();
 
-	/** Slota oturduğu andaki (dönüşsüz, yükseltmesiz) göreli transform. */
+	/** Relative transform at the moment the screw snapped (no rotation, no raise). */
 	FTransform SeatedRelativeTransform = FTransform::Identity;
 };

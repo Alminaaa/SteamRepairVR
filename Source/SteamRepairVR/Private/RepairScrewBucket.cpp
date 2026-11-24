@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - Vida kovası
+// SteamRepairVR - Screw bucket.
 
 #include "RepairScrewBucket.h"
 
@@ -8,6 +8,7 @@
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
+#include "RepairAudio.h"
 #include "RepairCollision.h"
 #include "RepairScrew.h"
 #include "RepairScrewdriver.h"
@@ -16,7 +17,7 @@ ARepairScrewBucket::ARepairScrewBucket()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
-	// Algılama kutusu: sadece RepairPart objeleriyle overlap, başka hiçbir şeyi etkilemez.
+	// Detection box: overlaps RepairPart objects only, affects nothing else.
 	Trigger = CreateDefaultSubobject<UBoxComponent>(TEXT("Trigger"));
 	SetRootComponent(Trigger);
 	Trigger->InitBoxExtent(FVector(15.f, 15.f, 20.f));
@@ -27,7 +28,7 @@ ARepairScrewBucket::ARepairScrewBucket()
 	Trigger->SetGenerateOverlapEvents(true);
 	Trigger->SetCanEverAffectNavigation(false);
 
-	// Görünüm: basit bir silindir (30 cm çap, 20 cm boy), collision yok.
+	// Look: a simple cylinder (30 cm wide, 20 cm high), no collision.
 	BucketMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BucketMesh"));
 	BucketMesh->SetupAttachment(Trigger);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -39,10 +40,16 @@ ARepairScrewBucket::ARepairScrewBucket()
 	BucketMesh->SetRelativeLocation(FVector(0.f, 0.f, -10.f));
 	BucketMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 
-	// Vidalar silindirin üst yüzüne dizilir.
+	// Screws are laid on top of the cylinder.
 	StorePoint = CreateDefaultSubobject<USceneComponent>(TEXT("StorePoint"));
 	StorePoint->SetupAttachment(Trigger);
 	StorePoint->SetRelativeLocation(FVector(0.f, 0.f, 1.f));
+}
+
+void ARepairScrewBucket::BeginPlay()
+{
+	Super::BeginPlay();
+	Trigger->OnComponentBeginOverlap.AddDynamic(this, &ARepairScrewBucket::HandleTriggerBeginOverlap);
 }
 
 int32 ARepairScrewBucket::GetStoredCount() const
@@ -52,7 +59,7 @@ int32 ARepairScrewBucket::GetStoredCount() const
 	int32 Count = 0;
 	for (const AActor* A : Attached)
 	{
-		Count += A && A->IsA<ARepairScrew>() ? 1 : 0;
+		Count += (A && A->IsA<ARepairScrew>()) ? 1 : 0;
 	}
 	return Count;
 }
@@ -68,34 +75,30 @@ void ARepairScrewBucket::StoreScrew(ARepairScrew* Screw)
 	Screw->PartMesh->SetCollisionProfileName(RepairCollision::AttachedProfile());
 	Screw->AttachToComponent(StorePoint, FAttachmentTransformRules::KeepWorldTransform);
 
-	// Rastgele yere yatır.
+	// Lay it down at a random spot.
 	const FVector2D Offset = FMath::RandPointInCircle(StoreRadius);
 	const float LayerHeight = 1.f * (GetStoredCount() / 6);
 	Screw->SetActorRelativeLocation(FVector(Offset.X, Offset.Y, 1.f + LayerHeight));
 	Screw->SetActorRelativeRotation(FRotator(90.f, FMath::FRandRange(0.f, 360.f), 0.f));
 
+	RepairAudio::PlayRandomAt(this, StoreSounds, GetActorLocation());
+
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::White,
-			FString::Printf(TEXT("[Kova] Vida kondu (%d)"), GetStoredCount()));
+			FString::Printf(TEXT("[Bucket] screw stored (%d)"), GetStoredCount()));
 	}
-}
-
-void ARepairScrewBucket::BeginPlay()
-{
-	Super::BeginPlay();
-	Trigger->OnComponentBeginOverlap.AddDynamic(this, &ARepairScrewBucket::HandleTriggerBeginOverlap);
 }
 
 void ARepairScrewBucket::HandleTriggerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
-	// Ucunda vida olan tornavida girdi -> vidayı kovaya düşür.
-	if (ARepairScrewdriver* Screwdriver = Cast<ARepairScrewdriver>(OtherActor))
+	// A tool with a screw on its tip entered -> drop the screw into the bucket.
+	if (ARepairScrewdriver* Tool = Cast<ARepairScrewdriver>(OtherActor))
 	{
-		if (!Screwdriver->IsEngaged())
+		if (!Tool->IsEngaged())
 		{
-			if (ARepairScrew* Screw = Screwdriver->ReleaseTipScrew())
+			if (ARepairScrew* Screw = Tool->ReleaseTipScrew())
 			{
 				StoreScrew(Screw);
 			}
@@ -103,7 +106,7 @@ void ARepairScrewBucket::HandleTriggerBeginOverlap(UPrimitiveComponent* Overlapp
 		return;
 	}
 
-	// Serbest düşen vida girdi -> kovada sakla.
+	// A free screw fell in -> store it.
 	if (ARepairScrew* Screw = Cast<ARepairScrew>(OtherActor))
 	{
 		StoreScrew(Screw);

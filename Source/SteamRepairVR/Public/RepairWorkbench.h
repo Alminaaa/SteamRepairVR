@@ -1,12 +1,12 @@
-﻿// SteamRepairVR - Tezgâh
+// SteamRepairVR - Workbench.
 //
-// Üstünde bir slot olan masa. Ana obje (RepairableBase) bu slota bırakılınca
-// tezgâha sabitlenir, iki el serbest kalır. İstenirse tekrar ele alınabilir.
+// A table top with a slot. A repairable object released on this slot is fixed to the
+// bench so both hands are free. It can be picked up again at any time.
 //
-// Kurulum:
-//   - BenchSlot'un Accepted Fit Tag'i = Fit.Workbench (Blueprint'te ver)
-//   - Tezgâha oturacak ana objelerin Fit Tag'i = Fit.Workbench
-//   - Ana objelerin AttachPoint'i objenin tabanında olmalı.
+// Setup:
+//   - BenchSlot Accepted Fit Tag = Fit.Workbench (set it in the Blueprint)
+//   - Repairable objects that should sit here use Fit Tag = Fit.Workbench
+//   - Their AttachPoint must be at the bottom of the object.
 
 #pragma once
 
@@ -25,11 +25,11 @@ class STEAMREPAIRVR_API ARepairWorkbench : public AActor
 public:
 	ARepairWorkbench();
 
-	/** Masanın üst tablası (varsayılan 120 x 60 x 5 cm). Masa olarak da kullanılabilir. */
+	/** Table top (default 120 x 60 x 5 cm). Can be used as the desk itself. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Workbench")
 	TObjectPtr<UStaticMeshComponent> TopMesh;
 
-	/** Ana objenin oturduğu nokta (tablanın üst yüzeyi). */
+	/** Where the repairable object sits (top surface). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Workbench")
 	TObjectPtr<URepairSlotComponent> BenchSlot;
 };

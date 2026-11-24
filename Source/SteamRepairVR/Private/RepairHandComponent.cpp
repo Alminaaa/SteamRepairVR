@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - El
+// SteamRepairVR - Hand.
 
 #include "RepairHandComponent.h"
 
@@ -23,7 +23,7 @@ void URepairHandComponent::BeginPlay()
 }
 
 // ------------------------------------------------------------
-// Tutma / bırakma
+// Grab / release
 // ------------------------------------------------------------
 bool URepairHandComponent::TryGrab()
 {
@@ -38,7 +38,7 @@ bool URepairHandComponent::TryGrab()
 		return false;
 	}
 
-	// Obje diğer eldeyse, o el onu bırakmadan unutsun (el değiştirme).
+	// If the other hand holds it, that hand forgets it (hand-to-hand transfer).
 	if (AActor* OwnerActor = GetOwner())
 	{
 		TInlineComponentArray<URepairHandComponent*> Hands(OwnerActor);
@@ -68,7 +68,7 @@ void URepairHandComponent::Release()
 	HeldActor = nullptr;
 	IRepairInteractable::Execute_HandleRelease(Released, this);
 
-	// İnceleme sırasında döndürülen eli eski haline getir (obje artık bağlı değil).
+	// Undo the inspect rotation (the object is no longer attached).
 	SetRelativeRotation(InitialRelativeRotation);
 }
 
@@ -109,7 +109,7 @@ void URepairHandComponent::UseHeld(bool bPressed)
 }
 
 // ------------------------------------------------------------
-// Hedef bulma
+// Target search
 // ------------------------------------------------------------
 bool URepairHandComponent::IsGrabbable(AActor* Actor) const
 {
@@ -157,7 +157,7 @@ AActor* URepairHandComponent::FindTargetByTrace() const
 	GetAimRay(Start, Direction);
 	const FVector End = Start + Direction * TraceDistance;
 
-	// Kendimizi ve ellerde tutulan objeleri yok say (FP'de diğer eldeki obje ışını kesmesin).
+	// Ignore ourselves and held objects (in FP the other hand's object must not block the ray).
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RepairHandTrace), false, GetOwner());
 	TArray<AActor*> HeldActors;
 	GatherOtherHandsHeldActors(HeldActors);
@@ -177,14 +177,14 @@ AActor* URepairHandComponent::FindTargetByTrace() const
 		return HitActor;
 	}
 
-	// Kilitli bir parçaya baktıysak sebebini göster.
+	// Looking at a locked part: show why.
 	if (const ARepairPart* LockedPart = Cast<ARepairPart>(HitActor))
 	{
 		const FString Reason = LockedPart->GetLockReason();
 		if (!Reason.IsEmpty() && GEngine)
 		{
 			GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Red,
-				FString::Printf(TEXT("[%s] kilitli: %s"), *LockedPart->GetName(), *Reason));
+				FString::Printf(TEXT("[%s] locked: %s"), *LockedPart->GetName(), *Reason));
 		}
 	}
 	return nullptr;
@@ -215,6 +215,7 @@ AActor* URepairHandComponent::FindTargetByProximity() const
 		DrawDebugSphere(World, HandLocation, GrabRadius, 12, FColor::Yellow, false, 1.f);
 	}
 
+	// Pick the object whose touched component is closest to the hand.
 	AActor* Best = nullptr;
 	float BestDistSq = TNumericLimits<float>::Max();
 	for (const FOverlapResult& Result : Overlaps)
@@ -225,7 +226,17 @@ AActor* URepairHandComponent::FindTargetByProximity() const
 			continue;
 		}
 
-		const float DistSq = FVector::DistSquared(HandLocation, Candidate->GetActorLocation());
+		const UPrimitiveComponent* Comp = Result.GetComponent();
+		FVector ClosestPoint = Candidate->GetActorLocation();
+		if (Comp)
+		{
+			FVector PointOnBody;
+			if (Comp->GetClosestPointOnCollision(HandLocation, PointOnBody) >= 0.f)
+			{
+				ClosestPoint = PointOnBody;
+			}
+		}
+		const float DistSq = FVector::DistSquared(HandLocation, ClosestPoint);
 		if (DistSq < BestDistSq)
 		{
 			BestDistSq = DistSq;

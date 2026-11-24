@@ -1,14 +1,18 @@
-﻿// SteamRepairVR - VR gözlüğü olmadan test karakteri
+// SteamRepairVR - Test character for playing without a VR headset.
 //
-// Kontroller (input asset'i gerekmez, hepsi kodda oluşturuluyor):
-//   WASD          : yürü
-//   Mouse         : bak
-//   Space         : zıpla
-//   Sol tık       : SAĞ el tut / bırak
-//   Sağ tık       : SOL el tut / bırak
-//   Sol Alt + Mouse : sağ eldeki objeyi döndür (inceleme)
-//   Mouse tekerleği : sağ eldeki objeye döndürme girdisi (tornavida: yukarı = sık, aşağı = gevşet)
-//   E             : sağ eldeki objeyi "kullan" (tornavida: baktığın vidaya tak / ayır)
+// Controls (no input assets needed, everything is created in code):
+//   WASD            : walk
+//   Mouse           : look
+//   Space           : jump
+//   Left click      : RIGHT hand grab / release
+//   Right click     : LEFT hand grab / release
+//   Left Alt + mouse: rotate the object in the right hand (inspect)
+//   Mouse wheel     : rotation input for the right hand object
+//                     (screwdriver: up = tighten, down = loosen; crank: turn;
+//                      hatch / drawer: down = open, up = close)
+//   E               : "use" the right hand object (screwdriver: engage on the aimed screw / pick a screw)
+//   G               : goggles: put on / next lens
+//   H               : goggles: take off
 
 #pragma once
 
@@ -18,6 +22,7 @@
 
 class UCameraComponent;
 class URepairHandComponent;
+class URepairGogglesComponent;
 class UInputMappingContext;
 class UInputAction;
 struct FInputActionValue;
@@ -39,11 +44,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair Debug")
 	TObjectPtr<URepairHandComponent> LeftHand;
 
-	/** İnceleme modunda mouse ile döndürme hızı. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair Debug")
+	TObjectPtr<URepairGogglesComponent> Goggles;
+
+	/** Inspect rotation speed with the mouse. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Debug")
 	float InspectRotateSpeed = 2.f;
 
-	/** Mouse tekerleğinin bir çentiği kaç derece döndürme sayılsın. */
+	/** Degrees per mouse wheel notch. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Debug")
 	float WheelStepDegrees = 90.f;
 
@@ -62,6 +70,8 @@ private:
 	void ToolRotate(const FInputActionValue& Value);
 	void UseStarted();
 	void UseCompleted();
+	void GogglesNext();
+	void GogglesOff();
 
 	bool bInspecting = false;
 
@@ -74,4 +84,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInputAction> InspectAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> ToolRotateAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> UseAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> GogglesAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> GogglesOffAction;
 };

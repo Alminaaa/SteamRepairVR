@@ -1,112 +1,118 @@
-﻿// SteamRepairVR - Tornavida
+// SteamRepairVR - Driver tool (screwdriver AND wrench: same mechanic, different ToolTag).
 //
-// Elde tutulan bir alet. Ucunda bir slot var (TipSlot): vida buraya yapışır.
+// A held tool with a slot on its tip (TipSlot): a screw / bolt sticks there.
+// Screwdriver: ToolTag = Tool.Screwdriver. Wrench: ToolTag = Tool.Wrench (different mesh).
+// A tool only drives fasteners whose RequiredToolTag matches its ToolTag.
 //
-// Kullanım (FP debug):
-//   Tornavidayı SAĞ elle tut. Bir vidaya (ya da boş vida deliğine) bak, E'ye bas -> kenetlenir.
-//   Tekerlek AŞAĞI = gevşet (sök), YUKARI = sık (tak). E'ye tekrar bas -> ayrılır, ele döner.
-//   Uç boşken serbest bir vidaya (masada / kovada) bakıp E -> vida uca yapışır.
+// FP debug use:
+//   Hold the tool in the RIGHT hand. Look at a screw (or an empty hole), press E -> engage.
+//   Mouse wheel DOWN = loosen (remove), UP = tighten (insert). Press E again -> disengage.
+//   Empty tip + look at a free screw (desk / bucket) + E -> the screw sticks to the tip.
 //
-// Kurallar:
-//   - Uç boşken delikteki vidaya kenetlenir: sökme. Tur bitince vida uca yapışır.
-//   - Uçta vida varken boş deliğe kenetlenir: takma. İlk turda vida deliğe geçer, kalan turlarla sıkılır.
-//   - Cırcır: kenetlendikten sonraki ilk dönüş yönü kilitlenir, ters yöndeki dönüş sayılmaz
-//     (VR'da bileği geri alıp tekrar çevirebilmek için).
+// VR use (held by a Proximity hand):
+//   The tool stays in the hand. Bring the tip to a screw / hole with the axis aligned ->
+//   engages automatically. Twisting the wrist around the tool axis turns the screw
+//   (ratchet). Moving away / tilting disengages. Empty tip touching a free screw -> picks it.
+//   These checks only run on a timer WHILE the tool is held in VR (no Tick).
 //
-// VR (Proximity eli ile tutulunca):
-//   Tornavida elde kalır. Uç vidaya/deliğe yaklaşıp eksen hizalanınca kendiliğinden kenetlenir.
-//   Bileği tornavida ekseni etrafında çevirmek = döndürme (cırcır geçerli).
-//   Uç uzaklaşınca ya da eğilince ayrılır. Uç boşken serbest bir vidaya değince vida uca yapışır.
-//   Bu ölçümler SADECE tornavida VR elindeyken çalışan bir timer ile yapılır (Tick yok).
+// Rules:
+//   - Empty tip on a screw in a hole: remove. When done the screw sticks to the tip.
+//   - Screw on tip + empty hole: insert. After one turn it enters the hole, the rest tightens.
+//   - Ratchet: the first turn direction after engaging is locked, the other direction is ignored.
 //
-// Tornavidanın ekseni = mesh'in +Z'si, uç +Z ucunda.
+// Tool axis = mesh +Z, the tip is at the +Z end.
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RepairPart.h"
+#include "RepairTool.h"
 #include "RepairScrewdriver.generated.h"
 
 class ARepairScrew;
 
 UCLASS(Blueprintable)
-class STEAMREPAIRVR_API ARepairScrewdriver : public ARepairPart
+class STEAMREPAIRVR_API ARepairScrewdriver : public ARepairTool
 {
 	GENERATED_BODY()
 
 public:
 	ARepairScrewdriver();
 
-	/** Ucundaki vida yuvası. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Screwdriver")
+	/** Slot on the tip. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Driver")
 	TObjectPtr<URepairSlotComponent> TipSlot;
 
-	/** Bakılan noktanın etrafında hedef (vida / delik) arama yarıçapı (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver")
+	/** FP: search radius around the aimed point for a screw / hole (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
 	float EngageSearchRadius = 10.f;
 
-	/** Cırcır yönünün kilitlenmesi için gereken ilk dönüş miktarı (derece). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver")
+	/** First rotation needed to lock the ratchet direction (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
 	float DirectionLockDegrees = 15.f;
 
-	/** Kenetlenince tornavidayı görsel olarak vidaya hizala ve oraya sabitle. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver")
+	/** FP: when engaged, snap the tool onto the screw and hold it there. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
 	bool bSnapToTargetWhenEngaged = true;
 
-	// ---------- VR ayarları ----------
+	// ---------- VR settings ----------
 
-	/** VR ölçüm sıklığı (saniye). Sadece VR elindeyken çalışır. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver|VR")
+	/** VR check interval (seconds). Runs only while held in VR. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VRUpdateInterval = 1.f / 45.f;
 
-	/** Uç hedefe bu kadar yaklaşınca kenetlenir (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver|VR")
+	/** Engage when the tip is this close to the target (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VREngageDistance = 3.f;
 
-	/** Uç hedeften bu kadar uzaklaşınca ayrılır (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver|VR")
+	/** Disengage when the tip is this far from the target (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VRDisengageDistance = 6.f;
 
-	/** Kenetlenmek için eksen hizası (1 = tam dik). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver|VR")
+	/** Axis alignment needed to engage (1 = perfectly straight). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VREngageAlignment = 0.85f;
 
-	/** Hizalama bunun altına düşünce ayrılır. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver|VR")
+	/** Disengage when the alignment drops below this. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VRDisengageAlignment = 0.6f;
 
-	/** Uç boşken serbest vidayı yakalama mesafesi (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver|VR")
+	/** Empty tip picks a free screw within this distance (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VRMagnetDistance = 3.f;
 
-	// ---------- Durum ----------
+	// ---------- Audio ----------
 
-	/** Şu an kenetlendiği vida deliği (yoksa boş). */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|Screwdriver|State")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|Audio")
+	TArray<TObjectPtr<USoundBase>> EngageSounds;
+
+	// ---------- State ----------
+
+	/** Screw hole the tool is engaged with (empty if none). */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|Driver|State")
 	TObjectPtr<URepairSlotComponent> EngagedSlot;
 
-	UFUNCTION(BlueprintPure, Category = "Repair|Screwdriver")
+	UFUNCTION(BlueprintPure, Category = "Repair|Driver")
 	bool IsEngaged() const { return EngagedSlot != nullptr; }
 
-	UFUNCTION(BlueprintPure, Category = "Repair|Screwdriver")
+	UFUNCTION(BlueprintPure, Category = "Repair|Driver")
 	ARepairScrew* GetTipScrew() const;
 
-	/** Bakılan yerdeki vidaya / deliğe kenetlenmeyi dene. */
-	UFUNCTION(BlueprintCallable, Category = "Repair|Screwdriver")
+	/** FP: engage with the screw / hole the hand is aiming at. */
+	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
 	bool TryEngageFromAim();
 
-	/** Belirli bir deliğe kenetlen (VR'da yakınlıkla çağrılacak). */
-	UFUNCTION(BlueprintCallable, Category = "Repair|Screwdriver")
+	/** Engage with a specific hole. */
+	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
 	bool TryEngageSlot(URepairSlotComponent* Slot);
 
-	UFUNCTION(BlueprintCallable, Category = "Repair|Screwdriver")
+	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
 	void Disengage();
 
-	/** Döndürme girdisi. Pozitif = sık (saat yönü), negatif = gevşet. */
-	UFUNCTION(BlueprintCallable, Category = "Repair|Screwdriver")
+	/** Rotation input. Positive = tighten (clockwise), negative = loosen. */
+	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
 	void ApplyTurn(float DeltaDegrees);
 
-	/** Uçtaki vidayı bırak (kova çağırır). Bırakılan vidayı döndürür. */
+	/** Release the screw on the tip (used by the bucket). Returns the released screw. */
 	ARepairScrew* ReleaseTipScrew();
 
 	// ---------- IRepairInteractable ----------
@@ -116,10 +122,15 @@ public:
 	virtual void HandleUse_Implementation(bool bPressed) override;
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void PrepareForReturnHome() override;
 
 private:
 	bool IsValidTarget(const URepairSlotComponent* Slot) const;
+	void AlignToEngagedSlot();
+	void ReturnToHand();
+	void Message(const FString& Text, const FColor& Color = FColor::White) const;
 
 	// --- VR ---
 	void StartVRMode();
@@ -130,21 +141,18 @@ private:
 	bool GetTwistReference(FVector& OutRef) const;
 	bool TryVRMagnet();
 
+	/** 0 = not locked yet, +1 = tighten, -1 = loosen. */
+	int32 LockedDirection = 0;
+	float DirectionAccumulator = 0.f;
+
+	/** First turn collected while inserting the tip screw. */
+	float PendingInsertDegrees = 0.f;
+
 	bool bVRMode = false;
 	FTimerHandle VRTimer;
 	FVector PrevTwistReference = FVector::ZeroVector;
 	bool bHasTwistReference = false;
 
-	/** Az önce ayrıldığımız delik: uç ondan uzaklaşana kadar ona tekrar kenetlenme. */
+	/** The hole we just left: do not re-engage until the tip moves away from it. */
 	TWeakObjectPtr<URepairSlotComponent> CooldownSlot;
-	void AlignToEngagedSlot();
-	void ReturnToHand();
-	void Message(const FString& Text, const FColor& Color = FColor::White) const;
-
-	/** 0 = henüz kilitlenmedi, +1 = sıkma, -1 = gevşetme. */
-	int32 LockedDirection = 0;
-	float DirectionAccumulator = 0.f;
-
-	/** Uçtaki vidayı deliğe sokarken biriken ilk tur. */
-	float PendingInsertDegrees = 0.f;
 };

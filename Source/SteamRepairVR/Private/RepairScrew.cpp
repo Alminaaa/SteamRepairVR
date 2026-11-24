@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - Vida
+// SteamRepairVR - Screw / bolt.
 
 #include "RepairScrew.h"
 
@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
+#include "RepairAudio.h"
 #include "RepairScrewBucket.h"
 #include "RepairSlotComponent.h"
 
@@ -13,7 +14,7 @@ ARepairScrew::ARepairScrew()
 {
 	bIsFastener = true;
 
-	// Varsayılan görünüm: 2 cm çapında, 4 cm boyunda silindir.
+	// Default look: 2 cm wide, 4 cm long cylinder.
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (CylinderMesh.Succeeded())
 	{
@@ -21,10 +22,7 @@ ARepairScrew::ARepairScrew()
 	}
 	PartMesh->SetRelativeScale3D(FVector(0.02f, 0.02f, 0.04f));
 
-	// Kova algılayabilsin diye overlap event açık.
-	PartMesh->SetGenerateOverlapEvents(true);
-
-	// Takılma noktası = vida başı (silindirin üst yüzü). Mesh ölçekli olduğu için 50 birim = 2 cm.
+	// Attach point = screw head (top of the cylinder). The mesh is scaled, so 50 units = 2 cm.
 	AttachPoint->SetRelativeLocation(FVector(0.f, 0.f, 50.f));
 }
 
@@ -42,14 +40,14 @@ FString ARepairScrew::GetLockReason() const
 {
 	if (IsInHole())
 	{
-		return TEXT("vida - tornavida ile sok");
+		return TEXT("use the right tool to remove it");
 	}
 	return Super::GetLockReason();
 }
 
 bool ARepairScrew::CanUseSlot(const URepairSlotComponent* Slot) const
 {
-	// Elle bırakılan vida sadece tornavida ucuna oturur.
+	// Released by hand, a screw only lands on a tool tip.
 	return Slot && Slot->bIsToolTip;
 }
 
@@ -75,15 +73,23 @@ void ARepairScrew::SetTurnDegrees(float NewDegrees, bool bSilent)
 	TurnDegrees = FMath::Clamp(NewDegrees, 0.f, GetMaxDegrees());
 	UpdateVisual();
 
-	if (!bSilent && GEngine && GetCompletedTurns() != OldTurns)
+	if (!bSilent && GetCompletedTurns() != OldTurns)
 	{
-		GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::White,
-			FString::Printf(TEXT("[%s] %d / %d tur"), *GetName(), GetCompletedTurns(), RequiredTurns));
+		RepairAudio::PlayRandomAt(this, TurnSounds, GetActorLocation());
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::White,
+				FString::Printf(TEXT("[%s] %d / %d turns"), *GetName(), GetCompletedTurns(), RequiredTurns));
+		}
 	}
 
-	// Sıkılık değiştiyse ana obje tamir durumunu yeniden hesaplasın.
 	if (bWasTight != IsTight())
 	{
+		if (!bSilent && IsTight())
+		{
+			RepairAudio::PlayRandomAt(this, TightSounds, GetActorLocation());
+		}
+		// The repairable object must recalculate its state.
 		NotifyAssemblyChanged();
 	}
 }
@@ -98,24 +104,22 @@ void ARepairScrew::UpdateVisual()
 	const float MaxDegrees = GetMaxDegrees();
 	const float Progress = MaxDegrees > 0.f ? TurnDegrees / MaxDegrees : 1.f;
 
-	// Slot ekseni etrafında döndür, gevşedikçe dışarı çıkar.
+	// Spin around the slot axis, rise while loose.
 	FTransform Visual = SeatedRelativeTransform * FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(-TurnDegrees)));
 	Visual.AddToTranslation(FVector(0.f, 0.f, LooseRaiseDistance * (1.f - Progress)));
 	SetActorRelativeTransform(Visual);
 }
 
-void ARepairScrew::HandleRelease_Implementation(URepairHandComponent* Hand)
+void ARepairScrew::HandleDroppedFree()
 {
-	Super::HandleRelease_Implementation(Hand);
-
-	// Tornavida ucuna oturmadıysa ve kovanın içinde bırakıldıysa kovaya koy.
-	if (!CurrentSlot)
+	// Released inside the bucket -> store it there.
+	TArray<AActor*> Buckets;
+	PartMesh->GetOverlappingActors(Buckets, ARepairScrewBucket::StaticClass());
+	if (Buckets.Num() > 0)
 	{
-		TArray<AActor*> Buckets;
-		PartMesh->GetOverlappingActors(Buckets, ARepairScrewBucket::StaticClass());
-		if (Buckets.Num() > 0)
-		{
-			CastChecked<ARepairScrewBucket>(Buckets[0])->StoreScrew(this);
-		}
+		CastChecked<ARepairScrewBucket>(Buckets[0])->StoreScrew(this);
+		return;
 	}
+
+	Super::HandleDroppedFree();
 }

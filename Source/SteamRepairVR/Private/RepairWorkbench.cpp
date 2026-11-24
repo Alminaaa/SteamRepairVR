@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - Tezgâh
+// SteamRepairVR - Workbench.
 
 #include "RepairWorkbench.h"
 
@@ -22,13 +22,13 @@ ARepairWorkbench::ARepairWorkbench()
 	}
 	TopMesh->SetRelativeScale3D(FVector(1.2f, 0.6f, 0.05f));
 
-	// Slot araması RepairPart tipindeki actor'ları bulduğu için tabla da bu tipte.
-	// Fizik simülasyonu yok: sabit bir masa.
+	// The slot search looks for RepairPart actors, so the table top uses that type too.
+	// No physics simulation: a fixed table.
 	TopMesh->SetCollisionProfileName(RepairCollision::FreeProfile());
 	TopMesh->SetSimulatePhysics(false);
 	TopMesh->SetGenerateOverlapEvents(false);
 
-	// Tablanın üst yüzeyi (küp yarı yüksekliği = 50 birim).
+	// Top surface of the table (half height of the cube = 50 units).
 	BenchSlot = CreateDefaultSubobject<URepairSlotComponent>(TEXT("BenchSlot"));
 	BenchSlot->SetupAttachment(TopMesh);
 	BenchSlot->SetRelativeLocation(FVector(0.f, 0.f, 50.f));

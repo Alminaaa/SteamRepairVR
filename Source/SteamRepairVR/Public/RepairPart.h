@@ -1,12 +1,12 @@
-﻿// SteamRepairVR - Takılıp çıkarılabilen her şeyin atası
+// SteamRepairVR - Base class for everything that can be attached and detached.
 //
-// Yapı:
-//   PartMesh (root, fizik simüle eden mesh)
-//     └─ AttachPoint (parçanın slota oturan noktası; SADECE taşı, döndürme)
+// Layout:
+//   PartMesh (root, physics simulated mesh)
+//     +- AttachPoint (the point that lands on a slot; MOVE it, never rotate it)
 //
-// Yeni parça yapmak için: bu class'tan Blueprint türet, mesh'i değiştir,
-// PartID / FitTag ver, AttachPoint'i doğru yere taşı. İstersen içine
-// RepairSlot component'leri ekle (parçanın üstüne başka parça takılabilsin).
+// New part: create a Blueprint child, swap the mesh, set PartID / FitTag and move
+// AttachPoint to the right spot. Add RepairSlot components if other parts should
+// attach to this part.
 
 #pragma once
 
@@ -18,6 +18,7 @@
 
 class UStaticMeshComponent;
 class UMaterialInterface;
+class USoundBase;
 class URepairSlotComponent;
 class URepairHandComponent;
 class ARepairableBase;
@@ -30,110 +31,161 @@ class STEAMREPAIRVR_API ARepairPart : public AActor, public IRepairInteractable
 public:
 	ARepairPart();
 
-	// ---------- Component'ler ----------
+	// ---------- Components ----------
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair")
 	TObjectPtr<UStaticMeshComponent> PartMesh;
 
-	/** Parçanın slota oturan noktası. Sadece konumunu değiştir, döndürme. */
+	/** The point that lands on a slot. Only move it, do not rotate it. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair")
 	TObjectPtr<USceneComponent> AttachPoint;
 
-	// ---------- Ayarlar ----------
+	// ---------- Settings ----------
 
-	/** Bu parçanın kimliği. Slot'un CorrectPartID'si ile karşılaştırılır (doğru parça mı?). */
+	/** Identity of this part. Compared with the slot's CorrectPartID (is it the right part?). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair")
 	FGameplayTag PartID;
 
-	/** Fiziksel uyum etiketi. Slot'un AcceptedFitTag'i ile aynıysa parça oraya OTURUR (yanlış olsa bile). */
+	/** Physical fit tag. If it equals the slot's AcceptedFitTag the part SNAPS (even if it is the wrong part). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair")
 	FGameplayTag FitTag;
 
-	/** Bozuk mu? Bozuk parça takılı olsa da obje tamir sayılmaz. */
+	/** Broken? A broken part in a slot keeps the object unrepaired. Only broken parts are destroyed by the trash. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair")
 	bool bIsBroken = false;
 
-	/** Bozukken kullanılacak material (pas, çatlak...). Boşsa görünüm değişmez. */
+	/** Material used while broken (rust, darker metal...). Same mesh, only the material changes. Empty = look does not change. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair")
 	TObjectPtr<UMaterialInterface> BrokenMaterial;
 
-	/**
-	 * Sabitleyici mi (vida, pim)? Bir parçanın kendi slotlarında sabitleyici varsa
-	 * o parça yerinden çıkarılamaz (ör. vidalı kapak).
-	 */
+	/** Needs oil (springs, cogs)? Unoiled, it keeps the object unrepaired. Oil it with the oiler (installed or removed). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair|Oil")
+	bool bNeedsOil = false;
+
+	/** Seconds of oil dripping needed. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Oil", meta = (ClampMin = "0.1", EditCondition = "bNeedsOil"))
+	float OilRequiredSeconds = 1.5f;
+
+	/** Played when the part is fully oiled. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Oil")
+	TArray<TObjectPtr<USoundBase>> OiledSounds;
+
+	/** Fastener (screw, bolt, pin)? A part with a fastener in one of its own slots cannot be removed. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair")
 	bool bIsFastener = false;
 
-	/** Bırakınca etrafta slot arama yarıçapı (cm). Slotların kendi snap yarıçapından büyük olmalı. */
+	/** Radius used to look for slots when released (cm). Must be bigger than the slot snap radius. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair", meta = (ClampMin = "1.0"))
 	float SlotSearchRadius = 30.f;
 
-	// ---------- Durum (sadece okunur) ----------
+	/** Print the slot search result on screen when released (testing). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Debug")
+	bool bDebugSlotSearch = true;
 
-	/** Şu an takılı olduğu slot (yoksa boş). */
+	// ---------- Audio (one random entry is played) ----------
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Audio")
+	TArray<TObjectPtr<USoundBase>> PickupSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Audio")
+	TArray<TObjectPtr<USoundBase>> SnapSounds;
+
+	// ---------- State (read only) ----------
+
+	/** Slot this part currently sits in (empty if free). */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|State")
 	TObjectPtr<URepairSlotComponent> CurrentSlot;
 
-	/** Şu an tutan el (yoksa boş). */
+	/** Hand currently holding this part (empty if not held). */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|State")
 	TObjectPtr<URepairHandComponent> HoldingHand;
+
+	/** Has the player ever picked this up? (the hatch only accepts handled items) */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|State")
+	bool bHasBeenHandled = false;
+
+	/** Oil received so far (seconds). */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|State")
+	float OilProgress = 0.f;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|State")
+	bool bIsOiled = false;
 
 	UFUNCTION(BlueprintPure, Category = "Repair")
 	bool IsHeld() const { return HoldingHand != nullptr; }
 
-	/** Bozuk durumunu değiştir (material da güncellenir). */
+	/** True if the part does not need oil or is already oiled. */
+	UFUNCTION(BlueprintPure, Category = "Repair|Oil")
+	bool IsOilOK() const { return !bNeedsOil || bIsOiled; }
+
+	/** Called by the oiler while it drips on this part. Returns true when it just became oiled. */
+	UFUNCTION(BlueprintCallable, Category = "Repair|Oil")
+	bool AddOil(float Seconds);
+
+	/** Change the broken state (material is updated too). */
 	UFUNCTION(BlueprintCallable, Category = "Repair")
 	void SetBroken(bool bNewBroken);
 
-	/** Parça yerinden alınamıyorsa sebebi (boşsa alınabilir). */
+	/** Why this part cannot be grabbed right now (empty = it can). */
 	UFUNCTION(BlueprintPure, Category = "Repair")
 	virtual FString GetLockReason() const;
 
-	/** Bu parçanın (zincirle) takılı olduğu ana obje. Serbestse boş. */
+	/** The repairable object this part is (indirectly) attached to. Empty if free. */
 	UFUNCTION(BlueprintPure, Category = "Repair")
 	ARepairableBase* FindOwningRepairable() const;
 
-	/** Kendi slotlarından birinde sabitleyici (vida/pim) takılı mı? */
+	/** Is there a fastener (screw / bolt / pin) in one of this part's own slots? */
 	UFUNCTION(BlueprintPure, Category = "Repair")
 	bool HasFastenerAttached() const;
 
 	/**
-	 * Parça slotunda "tam takılmış" sayılır mı? Normal parça için her zaman true.
-	 * Vida bunu override edip "tam sıkılmış mı" döndürecek.
-	 */
-	virtual bool IsInstalledCorrectly() const { return true; }
-
-	/**
-	 * Elle bırakınca bu slota oturabilir mi? (FindBestSlot içinde kullanılır)
-	 * Varsayılan: tornavida ucu hariç her slot. Vida bunu tersine çevirir.
-	 */
-	virtual bool CanUseSlot(const URepairSlotComponent* Slot) const;
-
-	/** Oyun başında bir slota hazır takılı olarak oluşturulduğunda çağrılır (vida: sıkılmış başlar). */
-	virtual void InitializeAsPreinstalled() {}
-
-	/**
-	 * Bu parçanın ya da altındaki herhangi bir parçanın slotlarında bir değişiklik oldu.
-	 * Varsayılan: haberi takılı olduğu üst parçaya iletir. Ana obje (RepairableBase) burada tamir durumunu hesaplar.
-	 */
-	virtual void NotifyAssemblyChanged();
-
-	/** Bırakınca slot aramasının sonucunu ekrana yaz (test için). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Debug")
-	bool bDebugSlotSearch = true;
-
-	/**
-	 * Bırakma anında çağrılır: yakındaki en uygun boş slotu bulur.
-	 * ExtraRadius: slotların snap mesafesine eklenen tolerans (elin SnapAssist değeri).
+	 * Called on release: finds the best free slot nearby.
+	 * ExtraRadius: tolerance added to every slot's snap radius (the hand's SnapAssist).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Repair")
 	URepairSlotComponent* FindBestSlot(float ExtraRadius = 0.f) const;
 
-	/** Slot tarafından çağrılır: parçayı slota yerleştirir. Doğrudan çağırma, Slot->AttachPart kullan. */
+	/** Detach from everything and move to a location as a free physics part. */
+	UFUNCTION(BlueprintCallable, Category = "Repair")
+	void TeleportPartTo(const FVector& Location);
+
+	/** Every part sitting in this part's own slots is detached and teleported near Location. */
+	UFUNCTION(BlueprintCallable, Category = "Repair")
+	void ReleaseAttachedPartsTo(const FVector& Location);
+
+	/** Destroys this part and every part attached to it (tools are sent home instead). */
+	UFUNCTION(BlueprintCallable, Category = "Repair")
+	void DestroyWithAttachedParts();
+
+	/**
+	 * Is the part "fully installed" in its slot? Always true for normal parts.
+	 * The screw overrides it with "fully tightened".
+	 */
+	virtual bool IsInstalledCorrectly() const { return true; }
+
+	/**
+	 * Can the part land on this slot when released by hand? (used by FindBestSlot)
+	 * Default: every slot except tool tips. The screw inverts this.
+	 */
+	virtual bool CanUseSlot(const URepairSlotComponent* Slot) const;
+
+	/** Called when the part was spawned pre-installed in a slot at game start (screw: starts tight). */
+	virtual void InitializeAsPreinstalled() {}
+
+	/** Called by the slot: places the part on the slot. Do not call directly, use Slot->AttachPart. */
 	virtual void SnapToSlot(URepairSlotComponent* Slot);
 
-	/** Slottan ayrıldığında slot tarafından çağrılır. */
+	/** Called by the slot when the part leaves it. */
 	void ClearSlot() { CurrentSlot = nullptr; }
+
+	/** Called by the slot after a player-made snap. */
+	void PlaySnapSound() const;
+
+	/**
+	 * Something changed in the slots of this part or of a part below it.
+	 * Default: forwards the news to the parent part. RepairableBase recalculates its repair state.
+	 */
+	virtual void NotifyAssemblyChanged();
 
 	// ---------- IRepairInteractable ----------
 	virtual bool CanGrab_Implementation(URepairHandComponent* Hand) override;
@@ -145,8 +197,11 @@ public:
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 
-	/** Parçayı serbest, fizikli hale getirir. */
+	/** Makes the part a free physics object. */
 	void MakeFree();
+
+	/** After a release that did not snap: hand the part over to a trash it was dropped into. */
+	virtual void HandleDroppedFree();
 
 	void ApplyBrokenVisual();
 };

@@ -1,4 +1,4 @@
-﻿// SteamRepairVR - VR gözlüğü olmadan test karakteri
+// SteamRepairVR - Test character for playing without a VR headset.
 
 #include "RepairDebugCharacter.h"
 
@@ -11,6 +11,7 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "RepairGogglesComponent.h"
 #include "RepairHandComponent.h"
 
 ARepairDebugCharacter::ARepairDebugCharacter()
@@ -24,13 +25,13 @@ ARepairDebugCharacter::ARepairDebugCharacter()
 	Camera->SetRelativeLocation(FVector(0.f, 0.f, 64.f));
 	Camera->bUsePawnControlRotation = true;
 
-	// İki sanal el: kameranın önünde, sağda ve solda.
+	// Two virtual hands in front of the camera, right and left.
 	RightHand = CreateDefaultSubobject<URepairHandComponent>(TEXT("RightHand"));
 	RightHand->SetupAttachment(Camera);
 	RightHand->SetRelativeLocation(FVector(60.f, 25.f, -15.f));
 	RightHand->GrabMode = ERepairGrabMode::Trace;
 	RightHand->bSnapHeldToHand = true;
-	RightHand->SnapAssist = 20.f; // FP'de hassas yaklaştırmak zor
+	RightHand->SnapAssist = 20.f; // precise placement is hard in FP
 	RightHand->TraceOrigin = Camera;
 
 	LeftHand = CreateDefaultSubobject<URepairHandComponent>(TEXT("LeftHand"));
@@ -38,12 +39,14 @@ ARepairDebugCharacter::ARepairDebugCharacter()
 	LeftHand->SetRelativeLocation(FVector(60.f, -25.f, -15.f));
 	LeftHand->GrabMode = ERepairGrabMode::Trace;
 	LeftHand->bSnapHeldToHand = true;
-	LeftHand->SnapAssist = 20.f; // FP'de hassas yaklaştırmak zor
+	LeftHand->SnapAssist = 20.f;
 	LeftHand->TraceOrigin = Camera;
+
+	Goggles = CreateDefaultSubobject<URepairGogglesComponent>(TEXT("Goggles"));
 }
 
 // ------------------------------------------------------------
-// Input: asset yerine kodda oluşturuluyor (Content'te dosya gerekmez).
+// Input: created in code (no assets in Content needed).
 // ------------------------------------------------------------
 void ARepairDebugCharacter::BuildInput()
 {
@@ -69,8 +72,10 @@ void ARepairDebugCharacter::BuildInput()
 	InspectAction    = MakeAction(TEXT("IA_Debug_Inspect"),    EInputActionValueType::Boolean);
 	ToolRotateAction = MakeAction(TEXT("IA_Debug_ToolRotate"), EInputActionValueType::Axis1D);
 	UseAction        = MakeAction(TEXT("IA_Debug_Use"),        EInputActionValueType::Boolean);
+	GogglesAction    = MakeAction(TEXT("IA_Debug_Goggles"),    EInputActionValueType::Boolean);
+	GogglesOffAction = MakeAction(TEXT("IA_Debug_GogglesOff"), EInputActionValueType::Boolean);
 
-	// WASD -> 2D eksen (X = sağ/sol, Y = ileri/geri)
+	// WASD -> 2D axis (X = right/left, Y = forward/back)
 	UInputModifierSwizzleAxis* ToY = NewObject<UInputModifierSwizzleAxis>(this);
 	ToY->Order = EInputAxisSwizzle::YXZ;
 	UInputModifierNegate* Negate = NewObject<UInputModifierNegate>(this);
@@ -91,6 +96,8 @@ void ARepairDebugCharacter::BuildInput()
 	MappingContext->MapKey(InspectAction,    EKeys::LeftAlt);
 	MappingContext->MapKey(ToolRotateAction, EKeys::MouseWheelAxis);
 	MappingContext->MapKey(UseAction,        EKeys::E);
+	MappingContext->MapKey(GogglesAction,    EKeys::G);
+	MappingContext->MapKey(GogglesOffAction, EKeys::H);
 }
 
 void ARepairDebugCharacter::NotifyControllerChanged()
@@ -116,7 +123,7 @@ void ARepairDebugCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(PlayerInputComponent);
 	if (!Input)
 	{
-		UE_LOG(LogTemp, Error, TEXT("RepairDebugCharacter: Enhanced Input component bulunamadi."));
+		UE_LOG(LogTemp, Error, TEXT("RepairDebugCharacter: no Enhanced Input component."));
 		return;
 	}
 
@@ -131,10 +138,12 @@ void ARepairDebugCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(ToolRotateAction, ETriggerEvent::Triggered, this, &ARepairDebugCharacter::ToolRotate);
 	Input->BindAction(UseAction,        ETriggerEvent::Started,   this, &ARepairDebugCharacter::UseStarted);
 	Input->BindAction(UseAction,        ETriggerEvent::Completed, this, &ARepairDebugCharacter::UseCompleted);
+	Input->BindAction(GogglesAction,    ETriggerEvent::Started,   this, &ARepairDebugCharacter::GogglesNext);
+	Input->BindAction(GogglesOffAction, ETriggerEvent::Started,   this, &ARepairDebugCharacter::GogglesOff);
 }
 
 // ------------------------------------------------------------
-// Input işleyiciler
+// Input handlers
 // ------------------------------------------------------------
 void ARepairDebugCharacter::Move(const FInputActionValue& Value)
 {
@@ -147,7 +156,7 @@ void ARepairDebugCharacter::Look(const FInputActionValue& Value)
 {
 	const FVector2D Axis = Value.Get<FVector2D>();
 
-	// Alt basılıyken kamera durur, sağ eldeki obje döner.
+	// While Alt is held the camera stops and the right hand object rotates.
 	if (bInspecting && RightHand->IsHolding())
 	{
 		RightHand->RotateHeld(FRotator(Axis.Y * InspectRotateSpeed, Axis.X * InspectRotateSpeed, 0.f));
@@ -185,4 +194,20 @@ void ARepairDebugCharacter::UseStarted()
 void ARepairDebugCharacter::UseCompleted()
 {
 	RightHand->UseHeld(false);
+}
+
+void ARepairDebugCharacter::GogglesNext()
+{
+	if (Goggles)
+	{
+		Goggles->PutOnOrNextLens();
+	}
+}
+
+void ARepairDebugCharacter::GogglesOff()
+{
+	if (Goggles)
+	{
+		Goggles->TakeOff();
+	}
 }
