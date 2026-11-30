@@ -10,6 +10,6 @@ public class SteamRepairVREditorTarget : TargetRules
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.V7;
 
-		ExtraModuleNames.AddRange( new string[] { "SteamRepairVR" } );
+		ExtraModuleNames.AddRange( new string[] { "SteamRepairVR", "SteamRepairVRTools" } );
 	}
 }
