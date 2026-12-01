@@ -4,22 +4,21 @@
 // Screwdriver: ToolTag = Tool.Screwdriver. Wrench: ToolTag = Tool.Wrench (different mesh).
 // A tool only drives fasteners whose RequiredToolTag matches its ToolTag.
 //
-// Simple mechanic: ONE twist is enough (TwistDegreesToAct, default 45 degrees).
-// Twisting back and forth does not cancel: each direction is counted on its own.
-//   - Empty tip on a screw in a hole + one twist counter-clockwise: the screw comes out and
-//     sticks to the tip. The player takes it from the tip by hand (or drops it in the bucket).
-//   - Empty tip on a LOOSE screw (placed by hand) + one twist clockwise: tightened.
-//   - Screw on the tip + empty hole + one twist clockwise: the screw goes in, fully tight.
+// Simple mechanic (no turning skill needed):
+//   - REMOVE: empty tip on a tight screw -> the smallest twist (TwistDegreesToAct, 1 degree)
+//     pops the screw out and it sticks to the tip. The player takes it from the tip by hand
+//     (or drops it into the bucket).
+//   - PUT BACK: the player brings the screw by hand to the hole -> it snaps in loose.
+//   - FIX: touch the loose screw with the tool tip -> it sinks in (tight). No twist needed.
+//   A screw on the tip is never driven into a hole by the tool (take it by hand first).
 //
 // FP debug use:
-//   Hold the tool in the RIGHT hand. Look at a screw (or an empty hole), press E -> engage.
-//   One mouse wheel notch DOWN = remove, UP = insert. Press E again -> disengage.
-//   Empty tip + look at a free screw (desk / bucket) + E -> the screw sticks to the tip.
+//   Hold the tool in the RIGHT hand. Look at a screw, press E -> engage.
+//   Tight screw: any mouse wheel notch removes it. Loose screw: E alone tightens it.
 //
 // VR use (held by a Proximity hand):
-//   The tool stays in the hand. Bring the tip to a screw / hole with the axis aligned ->
-//   engages automatically. One wrist twist around the tool axis does the job.
-//   Moving away / tilting disengages. Empty tip touching a free screw -> picks it.
+//   The tool stays in the hand. Bring the tip to a screw -> engages automatically
+//   (a loose screw is tightened at once). A tiny wrist twist removes a tight screw.
 //   These checks only run on a timer WHILE the tool is held in VR (no Tick).
 //
 // Tool axis = mesh +Z, the tip is at the +Z end.
@@ -48,9 +47,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
 	float EngageSearchRadius = 10.f;
 
-	/** One twist of this many degrees removes / inserts the screw. Lower = easier. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver", meta = (ClampMin = "5.0"))
-	float TwistDegreesToAct = 45.f;
+	/** Twist (any direction, degrees) that pops a tight screw out. 1 = the smallest movement. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver", meta = (ClampMin = "0.1"))
+	float TwistDegreesToAct = 1.f;
+
+	/** Empty tip picks up FREE screws (desk / bucket) by touch / E. Off: screws go back by hand. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
+	bool bPickUpFreeScrews = false;
 
 	/** FP: when engaged, snap the tool onto the screw and hold it there. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
@@ -110,7 +113,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
 	void Disengage();
 
-	/** Rotation input. Positive = tighten / insert (clockwise), negative = remove. */
+	/** Rotation input (any direction removes a tight screw). */
 	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
 	void ApplyTurn(float DeltaDegrees);
 
@@ -143,9 +146,8 @@ private:
 	bool GetTwistReference(FVector& OutRef) const;
 	bool TryVRMagnet();
 
-	/** Twist collected since engaging, per direction (degrees). */
-	float ClockwiseTwist = 0.f;
-	float CounterClockwiseTwist = 0.f;
+	/** Twist collected since engaging (degrees, any direction). */
+	float TwistProgress = 0.f;
 
 	bool bVRMode = false;
 	FTimerHandle VRTimer;
