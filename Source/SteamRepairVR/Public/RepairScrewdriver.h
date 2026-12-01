@@ -4,23 +4,20 @@
 // Screwdriver: ToolTag = Tool.Screwdriver. Wrench: ToolTag = Tool.Wrench (different mesh).
 // A tool only drives fasteners whose RequiredToolTag matches its ToolTag.
 //
-// Simple mechanic (no turning skill needed):
-//   - REMOVE: empty tip on a tight screw -> the smallest twist (TwistDegreesToAct, 1 degree)
-//     pops the screw out and it sticks to the tip. The player takes it from the tip by hand
-//     (or drops it into the bucket).
+// Touch mechanic (no turning):
+//   - REMOVE: the empty tip touches a tight screw -> it pops out and sticks to the tip.
+//     The player takes it from the tip by hand (or drops it into the bucket).
 //   - PUT BACK: the player brings the screw by hand to the hole -> it snaps in loose.
-//   - FIX: touch the loose screw with the tool tip -> it sinks in (tight). No twist needed.
+//   - FIX: the tip touches the loose screw -> it sinks in (tight).
+//   After a touch the tool must move away from that hole before it acts on it again.
 //   A screw on the tip is never driven into a hole by the tool (take it by hand first).
+//   bRemoveOnTouch = false brings back "touch + turn the tool" for removing.
 //
 // FP debug use:
-//   Hold the tool in the RIGHT hand. Look at a screw, press E -> engage.
-//   Tight screw: any mouse wheel notch removes it. Loose screw: E alone tightens it.
+//   Hold the tool in the RIGHT hand. Look at a screw, press E.
 //
 // VR use (held by a Proximity hand):
-//   The tool stays in the hand. Bring the tip near a screw -> engages automatically, at any
-//   angle (a loose screw is tightened at once). Turning the tool by VRRemoveAngle in ANY
-//   direction (one wrist twist) removes a tight screw.
-//   These checks only run on a timer WHILE the tool is held in VR (no Tick).
+//   Just touch the screw with the tip (any angle). Checks run on a timer only while held.
 //
 // Tool axis = mesh +Z, the tip is at the +Z end.
 
@@ -48,7 +45,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
 	float EngageSearchRadius = 10.f;
 
-	/** Twist (any direction, degrees) that pops a tight screw out. 1 = the smallest movement. */
+	/** Touching a tight screw removes it at once. Off: it must be turned (TwistDegreesToAct / VRRemoveAngle). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
+	bool bRemoveOnTouch = true;
+
+	/** (Only with Remove On Touch off) twist that pops a tight screw out (degrees). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver", meta = (ClampMin = "0.1"))
 	float TwistDegreesToAct = 1.f;
 
@@ -74,7 +75,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VRDisengageDistance = 10.f;
 
-	/** Turning the tool this much (degrees, any direction) after engaging removes a tight screw. */
+	/** (Only with Remove On Touch off) VR: turning the tool this much after engaging removes a tight screw. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR", meta = (ClampMin = "1.0"))
 	float VRRemoveAngle = 20.f;
 

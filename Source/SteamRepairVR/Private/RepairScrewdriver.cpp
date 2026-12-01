@@ -207,6 +207,13 @@ bool ARepairScrewdriver::TryEngageSlot(URepairSlotComponent* Slot)
 		return true;
 	}
 
+	// A tight screw: touch = out onto the tip.
+	if (bRemoveOnTouch)
+	{
+		RemoveEngagedScrew();
+		return true;
+	}
+
 	Message(bVRMode ? TEXT("On the screw - turn the tool to take it out")
 		: TEXT("On the screw - mouse wheel to take it out"), FColor::Cyan);
 	return true;
