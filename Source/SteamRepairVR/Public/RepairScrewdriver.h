@@ -5,8 +5,10 @@
 // A tool only drives fasteners whose RequiredToolTag matches its ToolTag.
 //
 // Simple mechanic: ONE twist is enough (TwistDegreesToAct, default 45 degrees).
+// Twisting back and forth does not cancel: each direction is counted on its own.
 //   - Empty tip on a screw in a hole + one twist counter-clockwise: the screw comes out and
 //     sticks to the tip. The player takes it from the tip by hand (or drops it in the bucket).
+//   - Empty tip on a LOOSE screw (placed by hand) + one twist clockwise: tightened.
 //   - Screw on the tip + empty hole + one twist clockwise: the screw goes in, fully tight.
 //
 // FP debug use:
@@ -62,23 +64,23 @@ public:
 
 	/** Engage when the tip is this close to the target (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VREngageDistance = 3.f;
+	float VREngageDistance = 5.f;
 
 	/** Disengage when the tip is this far from the target (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VRDisengageDistance = 6.f;
+	float VRDisengageDistance = 9.f;
 
 	/** Axis alignment needed to engage (1 = perfectly straight). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VREngageAlignment = 0.85f;
+	float VREngageAlignment = 0.7f;
 
 	/** Disengage when the alignment drops below this. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VRDisengageAlignment = 0.6f;
+	float VRDisengageAlignment = 0.45f;
 
 	/** Empty tip picks a free screw within this distance (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VRMagnetDistance = 3.f;
+	float VRMagnetDistance = 5.f;
 
 	// ---------- Audio ----------
 
@@ -141,8 +143,9 @@ private:
 	bool GetTwistReference(FVector& OutRef) const;
 	bool TryVRMagnet();
 
-	/** Twist collected since engaging (+ = clockwise). */
-	float TwistAccumulator = 0.f;
+	/** Twist collected since engaging, per direction (degrees). */
+	float ClockwiseTwist = 0.f;
+	float CounterClockwiseTwist = 0.f;
 
 	bool bVRMode = false;
 	FTimerHandle VRTimer;

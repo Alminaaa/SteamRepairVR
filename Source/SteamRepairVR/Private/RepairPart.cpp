@@ -225,7 +225,7 @@ URepairSlotComponent* ARepairPart::FindBestSlot(float ExtraRadius) const
 			++SlotCount;
 
 			const float Dist = FVector::Dist(Origin, Slot->GetComponentLocation());
-			const float Limit = Slot->GetSnapRadius() + ExtraRadius;
+			const float Limit = Slot->GetSnapRadius() + ExtraRadius + GetExtraSnapRadius(Slot);
 
 			FString Reason;
 			FName Blocker;

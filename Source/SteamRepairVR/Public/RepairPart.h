@@ -169,6 +169,9 @@ public:
 	 */
 	virtual bool CanUseSlot(const URepairSlotComponent* Slot) const;
 
+	/** Extra snap distance for this slot when released by hand (cm). The screw uses it for holes. */
+	virtual float GetExtraSnapRadius(const URepairSlotComponent* Slot) const { return 0.f; }
+
 	/** Called when the part was spawned pre-installed in a slot at game start (screw: starts tight). */
 	virtual void InitializeAsPreinstalled() {}
 

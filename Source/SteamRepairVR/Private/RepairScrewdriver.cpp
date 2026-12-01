@@ -190,7 +190,8 @@ bool ARepairScrewdriver::TryEngageSlot(URepairSlotComponent* Slot)
 	}
 
 	EngagedSlot = Slot;
-	TwistAccumulator = 0.f;
+	ClockwiseTwist = 0.f;
+	CounterClockwiseTwist = 0.f;
 	bHasTwistReference = GetTwistReference(PrevTwistReference);
 
 	AlignToEngagedSlot();
@@ -198,12 +199,16 @@ bool ARepairScrewdriver::TryEngageSlot(URepairSlotComponent* Slot)
 
 	if (bVRMode)
 	{
-		Message(GetTipScrew() ? TEXT("Engaged on hole - twist once clockwise") : TEXT("Engaged on screw - twist once counter-clockwise"), FColor::Cyan);
+		const ARepairScrew* HoleScrew = Cast<ARepairScrew>(Slot->CurrentPart);
+		Message(GetTipScrew() ? TEXT("Engaged on hole - twist once clockwise")
+			: (HoleScrew && !HoleScrew->IsTight()) ? TEXT("Loose screw - twist clockwise to tighten, counter-clockwise to remove")
+			: TEXT("Engaged on screw - twist once counter-clockwise"), FColor::Cyan);
 	}
 	else
 	{
-		Message(GetTipScrew()
-			? TEXT("Engaged on hole - wheel UP to insert")
+		const ARepairScrew* HoleScrew = Cast<ARepairScrew>(Slot->CurrentPart);
+		Message(GetTipScrew() ? TEXT("Engaged on hole - wheel UP to insert")
+			: (HoleScrew && !HoleScrew->IsTight()) ? TEXT("Loose screw - wheel UP to tighten, DOWN to remove")
 			: TEXT("Engaged on screw - wheel DOWN to remove"), FColor::Cyan);
 	}
 	return true;
@@ -217,7 +222,8 @@ void ARepairScrewdriver::Disengage()
 	}
 	CooldownSlot = EngagedSlot.Get();
 	EngagedSlot = nullptr;
-	TwistAccumulator = 0.f;
+	ClockwiseTwist = 0.f;
+	CounterClockwiseTwist = 0.f;
 
 	ReturnToHand();
 }
@@ -285,28 +291,47 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 		return;
 	}
 
-	// Collect the twist; one clear twist (TwistDegreesToAct) does the whole job.
-	TwistAccumulator += DeltaDegrees;
-	if (FMath::Abs(TwistAccumulator) < TwistDegreesToAct)
+	// Collect the twist per direction (going back does not cancel it).
+	if (DeltaDegrees > 0.f)
+	{
+		ClockwiseTwist += DeltaDegrees;
+	}
+	else
+	{
+		CounterClockwiseTwist -= DeltaDegrees;
+	}
+
+	ARepairScrew* HoleScrew = Cast<ARepairScrew>(EngagedSlot->CurrentPart);
+	ARepairScrew* TipScrew = GetTipScrew();
+
+	// Which directions mean something right now?
+	const bool bCanTighten = (HoleScrew && !HoleScrew->IsTight()) || (!HoleScrew && TipScrew);
+	const bool bCanRemove = HoleScrew != nullptr;
+
+	bool bClockwise = false;
+	if (bCanTighten && ClockwiseTwist >= TwistDegreesToAct)
+	{
+		bClockwise = true;
+	}
+	else if (bCanRemove && CounterClockwiseTwist >= TwistDegreesToAct)
+	{
+		bClockwise = false;
+	}
+	else
 	{
 		return;
 	}
-	const bool bClockwise = TwistAccumulator > 0.f;
-	TwistAccumulator = 0.f;
-
-	ARepairScrew* HoleScrew = Cast<ARepairScrew>(EngagedSlot->CurrentPart);
+	ClockwiseTwist = 0.f;
+	CounterClockwiseTwist = 0.f;
 
 	// --- Screw in the hole ---
 	if (HoleScrew)
 	{
 		if (bClockwise)
 		{
-			// Already in: make sure it counts as tight.
-			if (!HoleScrew->IsTight())
-			{
-				HoleScrew->SetTurnDegrees(HoleScrew->GetMaxDegrees());
-				Message(TEXT("Screw tightened"), FColor::Green);
-			}
+			// Loose screw (placed by hand): tighten it.
+			HoleScrew->SetTurnDegrees(HoleScrew->GetMaxDegrees());
+			Message(TEXT("Screw tightened"), FColor::Green);
 			Disengage();
 			return;
 		}
@@ -328,7 +353,6 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 	}
 
 	// --- Screw on the tip, empty hole: clockwise inserts it fully tight ---
-	ARepairScrew* TipScrew = GetTipScrew();
 	if (TipScrew && bClockwise)
 	{
 		TipSlot->DetachPart();
@@ -344,8 +368,6 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 		Disengage();
 		return;
 	}
-
-	// Wrong direction (e.g. counter-clockwise with a screw on the tip): ignore.
 }
 
 ARepairScrew* ARepairScrewdriver::ReleaseTipScrew()
