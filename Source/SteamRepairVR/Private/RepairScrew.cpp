@@ -38,7 +38,7 @@ bool ARepairScrew::IsOnTool() const
 
 FString ARepairScrew::GetLockReason() const
 {
-	if (IsInHole())
+	if (IsInHole() && IsTight())
 	{
 		return TEXT("use the right tool to remove it");
 	}
@@ -47,8 +47,13 @@ FString ARepairScrew::GetLockReason() const
 
 bool ARepairScrew::CanUseSlot(const URepairSlotComponent* Slot) const
 {
-	// Released by hand, a screw only lands on a tool tip.
-	return Slot && Slot->bIsToolTip;
+	// Released by hand: a tool tip, or loose into a free hole.
+	return Slot != nullptr;
+}
+
+float ARepairScrew::GetExtraSnapRadius(const URepairSlotComponent* Slot) const
+{
+	return (Slot && !Slot->bIsToolTip) ? HoleSnapBonus : 0.f;
 }
 
 void ARepairScrew::SnapToSlot(URepairSlotComponent* Slot)

@@ -4,21 +4,23 @@
 // Screwdriver: ToolTag = Tool.Screwdriver. Wrench: ToolTag = Tool.Wrench (different mesh).
 // A tool only drives fasteners whose RequiredToolTag matches its ToolTag.
 //
+// Simple mechanic: ONE twist is enough (TwistDegreesToAct, default 45 degrees).
+// Twisting back and forth does not cancel: each direction is counted on its own.
+//   - Empty tip on a screw in a hole + one twist counter-clockwise: the screw comes out and
+//     sticks to the tip. The player takes it from the tip by hand (or drops it in the bucket).
+//   - Empty tip on a LOOSE screw (placed by hand) + one twist clockwise: tightened.
+//   - Screw on the tip + empty hole + one twist clockwise: the screw goes in, fully tight.
+//
 // FP debug use:
 //   Hold the tool in the RIGHT hand. Look at a screw (or an empty hole), press E -> engage.
-//   Mouse wheel DOWN = loosen (remove), UP = tighten (insert). Press E again -> disengage.
+//   One mouse wheel notch DOWN = remove, UP = insert. Press E again -> disengage.
 //   Empty tip + look at a free screw (desk / bucket) + E -> the screw sticks to the tip.
 //
 // VR use (held by a Proximity hand):
 //   The tool stays in the hand. Bring the tip to a screw / hole with the axis aligned ->
-//   engages automatically. Twisting the wrist around the tool axis turns the screw
-//   (ratchet). Moving away / tilting disengages. Empty tip touching a free screw -> picks it.
+//   engages automatically. One wrist twist around the tool axis does the job.
+//   Moving away / tilting disengages. Empty tip touching a free screw -> picks it.
 //   These checks only run on a timer WHILE the tool is held in VR (no Tick).
-//
-// Rules:
-//   - Empty tip on a screw in a hole: remove. When done the screw sticks to the tip.
-//   - Screw on tip + empty hole: insert. After one turn it enters the hole, the rest tightens.
-//   - Ratchet: the first turn direction after engaging is locked, the other direction is ignored.
 //
 // Tool axis = mesh +Z, the tip is at the +Z end.
 
@@ -46,9 +48,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
 	float EngageSearchRadius = 10.f;
 
-	/** First rotation needed to lock the ratchet direction (degrees). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
-	float DirectionLockDegrees = 15.f;
+	/** One twist of this many degrees removes / inserts the screw. Lower = easier. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver", meta = (ClampMin = "5.0"))
+	float TwistDegreesToAct = 45.f;
 
 	/** FP: when engaged, snap the tool onto the screw and hold it there. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
@@ -62,23 +64,23 @@ public:
 
 	/** Engage when the tip is this close to the target (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VREngageDistance = 3.f;
+	float VREngageDistance = 5.f;
 
 	/** Disengage when the tip is this far from the target (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VRDisengageDistance = 6.f;
+	float VRDisengageDistance = 9.f;
 
 	/** Axis alignment needed to engage (1 = perfectly straight). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VREngageAlignment = 0.85f;
+	float VREngageAlignment = 0.7f;
 
 	/** Disengage when the alignment drops below this. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VRDisengageAlignment = 0.6f;
+	float VRDisengageAlignment = 0.45f;
 
 	/** Empty tip picks a free screw within this distance (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VRMagnetDistance = 3.f;
+	float VRMagnetDistance = 5.f;
 
 	// ---------- Audio ----------
 
@@ -108,7 +110,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
 	void Disengage();
 
-	/** Rotation input. Positive = tighten (clockwise), negative = loosen. */
+	/** Rotation input. Positive = tighten / insert (clockwise), negative = remove. */
 	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
 	void ApplyTurn(float DeltaDegrees);
 
@@ -141,12 +143,9 @@ private:
 	bool GetTwistReference(FVector& OutRef) const;
 	bool TryVRMagnet();
 
-	/** 0 = not locked yet, +1 = tighten, -1 = loosen. */
-	int32 LockedDirection = 0;
-	float DirectionAccumulator = 0.f;
-
-	/** First turn collected while inserting the tip screw. */
-	float PendingInsertDegrees = 0.f;
+	/** Twist collected since engaging, per direction (degrees). */
+	float ClockwiseTwist = 0.f;
+	float CounterClockwiseTwist = 0.f;
 
 	bool bVRMode = false;
 	FTimerHandle VRTimer;
