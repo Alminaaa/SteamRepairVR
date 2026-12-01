@@ -191,6 +191,7 @@ bool ARepairScrewdriver::TryEngageSlot(URepairSlotComponent* Slot)
 
 	EngagedSlot = Slot;
 	TwistProgress = 0.f;
+	EngageRotation = PartMesh->GetComponentQuat();
 	bHasTwistReference = GetTwistReference(PrevTwistReference);
 
 	AlignToEngagedSlot();
@@ -206,7 +207,7 @@ bool ARepairScrewdriver::TryEngageSlot(URepairSlotComponent* Slot)
 		return true;
 	}
 
-	Message(bVRMode ? TEXT("On the screw - twist a little to take it out")
+	Message(bVRMode ? TEXT("On the screw - turn the tool to take it out")
 		: TEXT("On the screw - mouse wheel to take it out"), FColor::Cyan);
 	return true;
 }
@@ -309,6 +310,17 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 		return;
 	}
 	TwistProgress = 0.f;
+	RemoveEngagedScrew();
+}
+
+void ARepairScrewdriver::RemoveEngagedScrew()
+{
+	ARepairScrew* HoleScrew = EngagedSlot ? Cast<ARepairScrew>(EngagedSlot->CurrentPart) : nullptr;
+	if (!HoleScrew || GetTipScrew())
+	{
+		Disengage();
+		return;
+	}
 
 	// Out of the hole, onto the tip.
 	RepairAudio::PlayRandomAt(this, HoleScrew->TurnSounds, HoleScrew->GetActorLocation());
@@ -502,39 +514,22 @@ void ARepairScrewdriver::VRUpdate()
 		}
 	}
 
-	// --- Engaged: disengage check + wrist twist ---
+	// --- Engaged: disengage check + one turn of the tool removes the screw ---
 	if (EngagedSlot)
 	{
 		const float Dist = FVector::Dist(Tip, GetTipTargetPoint(EngagedSlot));
 		const float Align = FVector::DotProduct(ToolAxis, -EngagedSlot->GetUpVector());
-		if (Dist > VRDisengageDistance || Align < VRDisengageAlignment)
+		if (Dist > VRDisengageDistance || (bVRRequireAlignment && Align < VRDisengageAlignment))
 		{
 			Disengage();
 			return;
 		}
 
-		FVector CurrentRef;
-		if (GetTwistReference(CurrentRef))
+		// Any rotation of the tool since engaging (wrist twist, roll, tilt) counts.
+		const float TurnedDegrees = FMath::RadiansToDegrees(PartMesh->GetComponentQuat().AngularDistance(EngageRotation));
+		if (TurnedDegrees >= VRRemoveAngle)
 		{
-			if (bHasTwistReference)
-			{
-				const FVector SlotAxis = EngagedSlot->GetUpVector();
-				const float SignedRad = FMath::Atan2(
-					FVector::DotProduct(FVector::CrossProduct(PrevTwistReference, CurrentRef), SlotAxis),
-					FVector::DotProduct(PrevTwistReference, CurrentRef));
-				// Clockwise seen from above = tighten (negative rotation around the axis).
-				const float TightenDegrees = -FMath::RadiansToDegrees(SignedRad);
-				PrevTwistReference = CurrentRef;
-				if (FMath::Abs(TightenDegrees) > 0.05f)
-				{
-					ApplyTurn(TightenDegrees);
-				}
-			}
-			else
-			{
-				PrevTwistReference = CurrentRef;
-				bHasTwistReference = true;
-			}
+			RemoveEngagedScrew();
 		}
 		return;
 	}
@@ -571,7 +566,7 @@ void ARepairScrewdriver::VRUpdate()
 			}
 			const float Dist = FVector::Dist(Tip, GetTipTargetPoint(Slot));
 			const float Align = FVector::DotProduct(ToolAxis, -Slot->GetUpVector());
-			if (Dist <= VREngageDistance && Align >= VREngageAlignment && Dist < BestDist)
+			if (Dist <= VREngageDistance && (!bVRRequireAlignment || Align >= VREngageAlignment) && Dist < BestDist)
 			{
 				BestDist = Dist;
 				Best = Slot;

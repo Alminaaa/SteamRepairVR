@@ -17,8 +17,9 @@
 //   Tight screw: any mouse wheel notch removes it. Loose screw: E alone tightens it.
 //
 // VR use (held by a Proximity hand):
-//   The tool stays in the hand. Bring the tip to a screw -> engages automatically
-//   (a loose screw is tightened at once). A tiny wrist twist removes a tight screw.
+//   The tool stays in the hand. Bring the tip near a screw -> engages automatically, at any
+//   angle (a loose screw is tightened at once). Turning the tool by VRRemoveAngle in ANY
+//   direction (one wrist twist) removes a tight screw.
 //   These checks only run on a timer WHILE the tool is held in VR (no Tick).
 //
 // Tool axis = mesh +Z, the tip is at the +Z end.
@@ -67,17 +68,25 @@ public:
 
 	/** Engage when the tip is this close to the target (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VREngageDistance = 5.f;
+	float VREngageDistance = 6.f;
 
 	/** Disengage when the tip is this far from the target (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
-	float VRDisengageDistance = 9.f;
+	float VRDisengageDistance = 10.f;
 
-	/** Axis alignment needed to engage (1 = perfectly straight). */
+	/** Turning the tool this much (degrees, any direction) after engaging removes a tight screw. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR", meta = (ClampMin = "1.0"))
+	float VRRemoveAngle = 20.f;
+
+	/** Require the tool to point into the hole (old behaviour). Off = any angle works. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
+	bool bVRRequireAlignment = false;
+
+	/** Axis alignment needed to engage when Require Alignment is on (1 = perfectly straight). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VREngageAlignment = 0.7f;
 
-	/** Disengage when the alignment drops below this. */
+	/** Disengage when the alignment drops below this (only when Require Alignment is on). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VRDisengageAlignment = 0.45f;
 
@@ -135,6 +144,7 @@ private:
 	bool IsValidTarget(const URepairSlotComponent* Slot) const;
 	void AlignToEngagedSlot();
 	void ReturnToHand();
+	void RemoveEngagedScrew();
 	void Message(const FString& Text, const FColor& Color = FColor::White) const;
 
 	// --- VR ---
@@ -148,6 +158,8 @@ private:
 
 	/** Twist collected since engaging (degrees, any direction). */
 	float TwistProgress = 0.f;
+	/** Tool rotation at the moment it engaged (VR remove check). */
+	FQuat EngageRotation = FQuat::Identity;
 
 	bool bVRMode = false;
 	FTimerHandle VRTimer;
