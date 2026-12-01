@@ -87,8 +87,8 @@ bool ARepairScrewdriver::IsValidTarget(const URepairSlotComponent* Slot) const
 		return HoleScrew && HoleScrew->CanBeDrivenBy(ToolTag);
 	}
 
-	// Screw on the tip: nothing to do (the player puts screws back by hand).
-	return false;
+	// Screw on tip: an empty hole that accepts it (insert).
+	return Slot->CanAccept(TipScrew);
 }
 
 bool ARepairScrewdriver::TryEngageFromAim()
@@ -120,7 +120,7 @@ bool ARepairScrewdriver::TryEngageFromAim()
 	if (ARepairScrew* HitScrew = Cast<ARepairScrew>(Hit.GetActor()))
 	{
 		// A free screw (desk / bucket) with an empty tip: pick it onto the tip (magnet).
-		if (bPickUpFreeScrews && !GetTipScrew() && !HitScrew->CurrentSlot && !HitScrew->IsHeld())
+		if (!GetTipScrew() && !HitScrew->CurrentSlot && !HitScrew->IsHeld())
 		{
 			if (TipSlot->AttachPart(HitScrew))
 			{
@@ -175,7 +175,7 @@ bool ARepairScrewdriver::TryEngageFromAim()
 	if (!Best)
 	{
 		Message(GetTipScrew()
-			? TEXT("Take the screw from the tip first")
+			? TEXT("No free hole for this screw nearby")
 			: TEXT("No screw for this tool nearby"), FColor::Orange);
 		return false;
 	}
@@ -190,32 +190,27 @@ bool ARepairScrewdriver::TryEngageSlot(URepairSlotComponent* Slot)
 	}
 
 	EngagedSlot = Slot;
-	TwistProgress = 0.f;
-	EngageRotation = PartMesh->GetComponentQuat();
+	ClockwiseTwist = 0.f;
+	CounterClockwiseTwist = 0.f;
 	bHasTwistReference = GetTwistReference(PrevTwistReference);
 
 	AlignToEngagedSlot();
 	RepairAudio::PlayRandomAt(this, EngageSounds, Slot->GetComponentLocation());
 
-	// A loose screw (put back by hand) just sinks in: fixed.
-	ARepairScrew* HoleScrew = Cast<ARepairScrew>(Slot->CurrentPart);
-	if (HoleScrew && !HoleScrew->IsTight())
+	if (bVRMode)
 	{
-		HoleScrew->SetTurnDegrees(HoleScrew->GetMaxDegrees());
-		Message(TEXT("Screw fixed"), FColor::Green);
-		Disengage();
-		return true;
+		const ARepairScrew* HoleScrew = Cast<ARepairScrew>(Slot->CurrentPart);
+		Message(GetTipScrew() ? TEXT("Engaged on hole - twist once clockwise")
+			: (HoleScrew && !HoleScrew->IsTight()) ? TEXT("Loose screw - twist clockwise to tighten, counter-clockwise to remove")
+			: TEXT("Engaged on screw - twist once counter-clockwise"), FColor::Cyan);
 	}
-
-	// A tight screw: touch = out onto the tip.
-	if (bRemoveOnTouch)
+	else
 	{
-		RemoveEngagedScrew();
-		return true;
+		const ARepairScrew* HoleScrew = Cast<ARepairScrew>(Slot->CurrentPart);
+		Message(GetTipScrew() ? TEXT("Engaged on hole - wheel UP to insert")
+			: (HoleScrew && !HoleScrew->IsTight()) ? TEXT("Loose screw - wheel UP to tighten, DOWN to remove")
+			: TEXT("Engaged on screw - wheel DOWN to remove"), FColor::Cyan);
 	}
-
-	Message(bVRMode ? TEXT("On the screw - turn the tool to take it out")
-		: TEXT("On the screw - mouse wheel to take it out"), FColor::Cyan);
 	return true;
 }
 
@@ -227,7 +222,8 @@ void ARepairScrewdriver::Disengage()
 	}
 	CooldownSlot = EngagedSlot.Get();
 	EngagedSlot = nullptr;
-	TwistProgress = 0.f;
+	ClockwiseTwist = 0.f;
+	CounterClockwiseTwist = 0.f;
 
 	ReturnToHand();
 }
@@ -295,53 +291,83 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 		return;
 	}
 
-	ARepairScrew* HoleScrew = Cast<ARepairScrew>(EngagedSlot->CurrentPart);
-	if (!HoleScrew || GetTipScrew())
+	// Collect the twist per direction (going back does not cancel it).
+	if (DeltaDegrees > 0.f)
 	{
-		Disengage();
-		return;
-	}
-	if (!HoleScrew->IsTight())
-	{
-		// Should not happen (loose screws are fixed on engage), but be safe.
-		HoleScrew->SetTurnDegrees(HoleScrew->GetMaxDegrees());
-		Message(TEXT("Screw fixed"), FColor::Green);
-		Disengage();
-		return;
-	}
-
-	// Any direction counts; the smallest twist is enough.
-	TwistProgress += FMath::Abs(DeltaDegrees);
-	if (TwistProgress < TwistDegreesToAct)
-	{
-		return;
-	}
-	TwistProgress = 0.f;
-	RemoveEngagedScrew();
-}
-
-void ARepairScrewdriver::RemoveEngagedScrew()
-{
-	ARepairScrew* HoleScrew = EngagedSlot ? Cast<ARepairScrew>(EngagedSlot->CurrentPart) : nullptr;
-	if (!HoleScrew || GetTipScrew())
-	{
-		Disengage();
-		return;
-	}
-
-	// Out of the hole, onto the tip.
-	RepairAudio::PlayRandomAt(this, HoleScrew->TurnSounds, HoleScrew->GetActorLocation());
-	EngagedSlot->DetachPart();
-	if (TipSlot->AttachPart(HoleScrew))
-	{
-		Message(TEXT("Screw out - take it from the tip"), FColor::Green);
+		ClockwiseTwist += DeltaDegrees;
 	}
 	else
 	{
-		EngagedSlot->ForceAttachPart(HoleScrew); // should not happen: put it back
-		HoleScrew->SetTurnDegrees(HoleScrew->GetMaxDegrees(), true);
+		CounterClockwiseTwist -= DeltaDegrees;
 	}
-	Disengage();
+
+	ARepairScrew* HoleScrew = Cast<ARepairScrew>(EngagedSlot->CurrentPart);
+	ARepairScrew* TipScrew = GetTipScrew();
+
+	// Which directions mean something right now?
+	const bool bCanTighten = (HoleScrew && !HoleScrew->IsTight()) || (!HoleScrew && TipScrew);
+	const bool bCanRemove = HoleScrew != nullptr;
+
+	bool bClockwise = false;
+	if (bCanTighten && ClockwiseTwist >= TwistDegreesToAct)
+	{
+		bClockwise = true;
+	}
+	else if (bCanRemove && CounterClockwiseTwist >= TwistDegreesToAct)
+	{
+		bClockwise = false;
+	}
+	else
+	{
+		return;
+	}
+	ClockwiseTwist = 0.f;
+	CounterClockwiseTwist = 0.f;
+
+	// --- Screw in the hole ---
+	if (HoleScrew)
+	{
+		if (bClockwise)
+		{
+			// Loose screw (placed by hand): tighten it.
+			HoleScrew->SetTurnDegrees(HoleScrew->GetMaxDegrees());
+			Message(TEXT("Screw tightened"), FColor::Green);
+			Disengage();
+			return;
+		}
+
+		// Counter-clockwise: out of the hole, onto the tip.
+		RepairAudio::PlayRandomAt(this, HoleScrew->TurnSounds, HoleScrew->GetActorLocation());
+		EngagedSlot->DetachPart();
+		if (TipSlot->AttachPart(HoleScrew))
+		{
+			Message(TEXT("Screw out - take it from the tip"), FColor::Green);
+		}
+		else
+		{
+			EngagedSlot->ForceAttachPart(HoleScrew); // should not happen: put it back
+			HoleScrew->SetTurnDegrees(HoleScrew->GetMaxDegrees(), true);
+		}
+		Disengage();
+		return;
+	}
+
+	// --- Screw on the tip, empty hole: clockwise inserts it fully tight ---
+	if (TipScrew && bClockwise)
+	{
+		TipSlot->DetachPart();
+		if (EngagedSlot->AttachPart(TipScrew))
+		{
+			TipScrew->SetTurnDegrees(TipScrew->GetMaxDegrees());
+			Message(TEXT("Screw in and tight"), FColor::Green);
+		}
+		else
+		{
+			TipSlot->ForceAttachPart(TipScrew); // the hole got locked: take it back
+		}
+		Disengage();
+		return;
+	}
 }
 
 ARepairScrew* ARepairScrewdriver::ReleaseTipScrew()
@@ -465,7 +491,7 @@ bool ARepairScrewdriver::GetTwistReference(FVector& OutRef) const
 bool ARepairScrewdriver::TryVRMagnet()
 {
 	UWorld* World = GetWorld();
-	if (!World || !bPickUpFreeScrews || GetTipScrew())
+	if (!World || GetTipScrew())
 	{
 		return false;
 	}
@@ -521,22 +547,39 @@ void ARepairScrewdriver::VRUpdate()
 		}
 	}
 
-	// --- Engaged: disengage check + one turn of the tool removes the screw ---
+	// --- Engaged: disengage check + wrist twist ---
 	if (EngagedSlot)
 	{
 		const float Dist = FVector::Dist(Tip, GetTipTargetPoint(EngagedSlot));
 		const float Align = FVector::DotProduct(ToolAxis, -EngagedSlot->GetUpVector());
-		if (Dist > VRDisengageDistance || (bVRRequireAlignment && Align < VRDisengageAlignment))
+		if (Dist > VRDisengageDistance || Align < VRDisengageAlignment)
 		{
 			Disengage();
 			return;
 		}
 
-		// Any rotation of the tool since engaging (wrist twist, roll, tilt) counts.
-		const float TurnedDegrees = FMath::RadiansToDegrees(PartMesh->GetComponentQuat().AngularDistance(EngageRotation));
-		if (TurnedDegrees >= VRRemoveAngle)
+		FVector CurrentRef;
+		if (GetTwistReference(CurrentRef))
 		{
-			RemoveEngagedScrew();
+			if (bHasTwistReference)
+			{
+				const FVector SlotAxis = EngagedSlot->GetUpVector();
+				const float SignedRad = FMath::Atan2(
+					FVector::DotProduct(FVector::CrossProduct(PrevTwistReference, CurrentRef), SlotAxis),
+					FVector::DotProduct(PrevTwistReference, CurrentRef));
+				// Clockwise seen from above = tighten (negative rotation around the axis).
+				const float TightenDegrees = -FMath::RadiansToDegrees(SignedRad);
+				PrevTwistReference = CurrentRef;
+				if (FMath::Abs(TightenDegrees) > 0.05f)
+				{
+					ApplyTurn(TightenDegrees);
+				}
+			}
+			else
+			{
+				PrevTwistReference = CurrentRef;
+				bHasTwistReference = true;
+			}
 		}
 		return;
 	}
@@ -573,7 +616,7 @@ void ARepairScrewdriver::VRUpdate()
 			}
 			const float Dist = FVector::Dist(Tip, GetTipTargetPoint(Slot));
 			const float Align = FVector::DotProduct(ToolAxis, -Slot->GetUpVector());
-			if (Dist <= VREngageDistance && (!bVRRequireAlignment || Align >= VREngageAlignment) && Dist < BestDist)
+			if (Dist <= VREngageDistance && Align >= VREngageAlignment && Dist < BestDist)
 			{
 				BestDist = Dist;
 				Best = Slot;

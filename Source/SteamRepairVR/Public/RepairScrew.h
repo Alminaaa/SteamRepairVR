@@ -4,10 +4,10 @@
 //   Free     : on the desk / in the bucket / in a hand. Can be grabbed.
 //   On tool  : on the tool tip. Can be taken by hand, or dropped into the bucket.
 //   In hole  : in a screw slot.
-//              Loose (placed by hand): can be taken back by hand; touching it with the
-//              tool tip makes it sink in (tight).
-//              Tight: CANNOT be grabbed by hand; the smallest twist of the tool takes it
-//              out onto the tool tip (see RepairScrewdriver::TwistDegreesToAct).
+//              Loose (placed by hand): can be taken back by hand; one clockwise twist of
+//              the tool tightens it.
+//              Tight: CANNOT be grabbed by hand; one counter-clockwise twist of the tool
+//              takes it out onto the tool tip (see RepairScrewdriver::TwistDegreesToAct).
 //
 // Released by hand, a screw lands on a tool tip OR loose in a nearby free hole
 // (holes get an extra snap distance: HoleSnapBonus).
@@ -33,7 +33,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair|Screw")
 	FGameplayTag RequiredToolTag;
 
-	/** Visual spin of a tight screw (full turns). Gameplay does not need turning. */
+	/** Visual spin of a tight screw (full turns). The tool needs only one twist. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair|Screw", meta = (ClampMin = "1"))
 	int32 RequiredTurns = 1;
 
