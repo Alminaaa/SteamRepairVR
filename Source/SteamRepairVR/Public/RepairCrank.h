@@ -12,13 +12,24 @@
 // Key-like crank: point the slot's Z axis along the handle's own length and turn on
 // bTurnByWristTwist.
 // Default look: 30 cm bar, the AttachPoint (rotation centre) at one end.
-// The crank slot's Z axis is the rotation axis (should point out of the object's side).
+// TurnAxis picks the rotation axis: SlotZ = the crank slot's Z axis (old behaviour),
+// PartX / PartY / PartZ = the crank's own local axis (red / green / blue arrow in the
+// crank Blueprint), always through the AttachPoint. The slot rotation does not matter then.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "RepairPart.h"
 #include "RepairCrank.generated.h"
+
+UENUM(BlueprintType)
+enum class ECrankTurnAxis : uint8
+{
+	SlotZ UMETA(DisplayName = "Slot Z (blue arrow of the slot)"),
+	PartX UMETA(DisplayName = "Part X (red arrow of the crank)"),
+	PartY UMETA(DisplayName = "Part Y (green arrow of the crank)"),
+	PartZ UMETA(DisplayName = "Part Z (blue arrow of the crank)")
+};
 
 UCLASS(Blueprintable)
 class STEAMREPAIRVR_API ARepairCrank : public ARepairPart
@@ -34,6 +45,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Repair|Crank")
 	bool IsMounted() const { return CurrentSlot != nullptr; }
+
+	/** Axis the crank turns around (always through the AttachPoint). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank")
+	ECrankTurnAxis TurnAxis = ECrankTurnAxis::SlotZ;
 
 	/** VR hand tracking interval (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank|VR")
@@ -65,8 +80,12 @@ private:
 	void StopVRMode();
 	void VRUpdate();
 	bool GetHandReference(FVector& OutRef) const;
+	FVector GetTurnAxisWorld() const;
+	FVector GetPivotWorld() const;
 
 	FTransform SeatedRelativeTransform = FTransform::Identity;
+	/** AttachPoint position in actor space at the moment of seating. */
+	FVector SeatedPivotLocal = FVector::ZeroVector;
 	FTimerHandle VRTimer;
 	FVector PrevHandReference = FVector::ZeroVector;
 	bool bHasHandReference = false;

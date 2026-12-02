@@ -29,7 +29,39 @@ void ARepairCrank::SnapToSlot(URepairSlotComponent* Slot)
 {
 	Super::SnapToSlot(Slot);
 	SeatedRelativeTransform = GetRootComponent()->GetRelativeTransform();
+	SeatedPivotLocal = AttachPoint
+		? GetActorTransform().InverseTransformPosition(AttachPoint->GetComponentLocation())
+		: FVector::ZeroVector;
 	CrankAngle = 0.f;
+}
+
+static FVector CrankLocalAxis(ECrankTurnAxis Axis)
+{
+	switch (Axis)
+	{
+	case ECrankTurnAxis::PartX: return FVector::ForwardVector;
+	case ECrankTurnAxis::PartY: return FVector::RightVector;
+	default: return FVector::UpVector;
+	}
+}
+
+FVector ARepairCrank::GetTurnAxisWorld() const
+{
+	if (TurnAxis == ECrankTurnAxis::SlotZ || !IsMounted())
+	{
+		return CurrentSlot ? CurrentSlot->GetUpVector() : GetActorUpVector();
+	}
+	// The axis does not move while turning around itself.
+	return GetActorTransform().TransformVectorNoScale(CrankLocalAxis(TurnAxis)).GetSafeNormal();
+}
+
+FVector ARepairCrank::GetPivotWorld() const
+{
+	if (TurnAxis == ECrankTurnAxis::SlotZ || !IsMounted())
+	{
+		return CurrentSlot ? CurrentSlot->GetComponentLocation() : GetActorLocation();
+	}
+	return GetActorTransform().TransformPosition(SeatedPivotLocal);
 }
 
 void ARepairCrank::UpdateVisual()
@@ -38,8 +70,19 @@ void ARepairCrank::UpdateVisual()
 	{
 		return;
 	}
-	// Rotate around the slot's Z axis, around the slot centre (AttachPoint).
-	SetActorRelativeTransform(SeatedRelativeTransform * FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(CrankAngle))));
+	const float Rad = FMath::DegreesToRadians(CrankAngle);
+
+	if (TurnAxis == ECrankTurnAxis::SlotZ)
+	{
+		// Rotate around the slot's Z axis, around the slot centre (AttachPoint).
+		SetActorRelativeTransform(SeatedRelativeTransform * FTransform(FQuat(FVector::UpVector, Rad)));
+		return;
+	}
+
+	// Rotate around the crank's own local axis, through the AttachPoint (like a key).
+	const FQuat Q(CrankLocalAxis(TurnAxis), Rad);
+	const FTransform LocalSpin(Q, SeatedPivotLocal - Q.RotateVector(SeatedPivotLocal));
+	SetActorRelativeTransform(LocalSpin * SeatedRelativeTransform);
 }
 
 bool ARepairCrank::CanGrab_Implementation(URepairHandComponent* Hand)
@@ -110,7 +153,7 @@ void ARepairCrank::StartVRMode()
 	// Wrist twist: use the hand axis that is most perpendicular to the crank axis.
 	if (bTurnByWristTwist && HoldingHand && CurrentSlot)
 	{
-		const FVector Axis = CurrentSlot->GetUpVector();
+		const FVector Axis = GetTurnAxisWorld();
 		const FVector HandAxes[3] = { HoldingHand->GetForwardVector(), HoldingHand->GetRightVector(), HoldingHand->GetUpVector() };
 		float BestDot = 2.f;
 		for (int32 Index = 0; Index < 3; ++Index)
@@ -145,8 +188,8 @@ bool ARepairCrank::GetHandReference(FVector& OutRef) const
 	{
 		return false;
 	}
-	const FVector Pivot = CurrentSlot->GetComponentLocation();
-	const FVector Axis = CurrentSlot->GetUpVector();
+	const FVector Pivot = GetPivotWorld();
+	const FVector Axis = GetTurnAxisWorld();
 
 	if (bTurnByWristTwist)
 	{
@@ -181,7 +224,7 @@ void ARepairCrank::VRUpdate()
 	}
 
 	// Hand too far: let go of the crank.
-	if (FVector::Dist(HoldingHand->GetComponentLocation(), CurrentSlot->GetComponentLocation()) > VRReleaseDistance)
+	if (FVector::Dist(HoldingHand->GetComponentLocation(), GetPivotWorld()) > VRReleaseDistance)
 	{
 		HoldingHand->Release(); // -> HandleRelease -> StopVRMode
 		return;
@@ -199,7 +242,7 @@ void ARepairCrank::VRUpdate()
 		return;
 	}
 
-	const FVector Axis = CurrentSlot->GetUpVector();
+	const FVector Axis = GetTurnAxisWorld();
 	const float SignedRad = FMath::Atan2(
 		FVector::DotProduct(FVector::CrossProduct(PrevHandReference, CurrentRef), Axis),
 		FVector::DotProduct(PrevHandReference, CurrentRef));
