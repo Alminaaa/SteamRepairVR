@@ -107,6 +107,22 @@ void ARepairCrank::TurnBy(float DeltaDegrees)
 // ------------------------------------------------------------
 void ARepairCrank::StartVRMode()
 {
+	// Wrist twist: use the hand axis that is most perpendicular to the crank axis.
+	if (bTurnByWristTwist && HoldingHand && CurrentSlot)
+	{
+		const FVector Axis = CurrentSlot->GetUpVector();
+		const FVector HandAxes[3] = { HoldingHand->GetForwardVector(), HoldingHand->GetRightVector(), HoldingHand->GetUpVector() };
+		float BestDot = 2.f;
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			const float Dot = FMath::Abs(FVector::DotProduct(HandAxes[Index], Axis));
+			if (Dot < BestDot)
+			{
+				BestDot = Dot;
+				TwistHandAxis = Index;
+			}
+		}
+	}
 	bHasHandReference = GetHandReference(PrevHandReference);
 	if (UWorld* World = GetWorld())
 	{
@@ -131,6 +147,22 @@ bool ARepairCrank::GetHandReference(FVector& OutRef) const
 	}
 	const FVector Pivot = CurrentSlot->GetComponentLocation();
 	const FVector Axis = CurrentSlot->GetUpVector();
+
+	if (bTurnByWristTwist)
+	{
+		// Key: the hand's own rotation around the crank axis.
+		const FVector HandAxis = TwistHandAxis == 0 ? HoldingHand->GetForwardVector()
+			: TwistHandAxis == 1 ? HoldingHand->GetRightVector()
+			: HoldingHand->GetUpVector();
+		OutRef = FVector::VectorPlaneProject(HandAxis, Axis);
+		if (OutRef.SizeSquared() < 0.01f)
+		{
+			return false;
+		}
+		return OutRef.Normalize();
+	}
+
+	// Crank: the hand's position around the axis (hand moves in a circle).
 	OutRef = FVector::VectorPlaneProject(HoldingHand->GetComponentLocation() - Pivot, Axis);
 	// Too close to the axis: the angle is not reliable.
 	if (OutRef.SizeSquared() < 4.f)

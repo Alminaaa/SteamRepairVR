@@ -6,8 +6,11 @@
 // When not mounted it is a normal part that can be carried around.
 //
 // FP: look at the crank, left click (hold) -> mouse wheel to turn -> left click (let go).
-// VR: grip the crank and move the hand in a circle around its axis. The crank is released
+// VR: grip the crank and move the hand in a circle around its axis (bTurnByWristTwist off),
+//     or twist the wrist like turning a key (bTurnByWristTwist on). The crank is released
 //     if the hand moves too far. Hand tracking runs on a timer ONLY while held in VR.
+// Key-like crank: point the slot's Z axis along the handle's own length and turn on
+// bTurnByWristTwist.
 // Default look: 30 cm bar, the AttachPoint (rotation centre) at one end.
 // The crank slot's Z axis is the rotation axis (should point out of the object's side).
 
@@ -36,6 +39,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank|VR")
 	float VRUpdateInterval = 1.f / 45.f;
 
+	/** VR: turn by twisting the wrist around the axis (like a key) instead of moving the hand in a circle. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank|VR")
+	bool bTurnByWristTwist = false;
+
 	/** The crank is released when the hand is this far from its centre (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank|VR")
 	float VRReleaseDistance = 45.f;
@@ -63,4 +70,6 @@ private:
 	FTimerHandle VRTimer;
 	FVector PrevHandReference = FVector::ZeroVector;
 	bool bHasHandReference = false;
+	/** Wrist twist: which hand axis is used as the reference (0 = forward, 1 = right, 2 = up). */
+	int32 TwistHandAxis = 1;
 };
