@@ -424,10 +424,71 @@ void ARepairScrewdriver::HandleUse_Implementation(bool bPressed)
 		Disengage();
 		Message(TEXT("Disengaged"));
 	}
+	else if (bVRMode)
+	{
+		TryEngageNearTip();
+	}
 	else
 	{
 		TryEngageFromAim();
 	}
+}
+
+bool ARepairScrewdriver::TryEngageNearTip()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const FVector Tip = TipSlot->GetComponentLocation();
+
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DriverTipSearch), false, this);
+	World->OverlapMultiByObjectType(Overlaps, Tip, FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_RepairPart), FCollisionShape::MakeSphere(EngageSearchRadius * 3.f), Params);
+
+	URepairSlotComponent* Best = nullptr;
+	float BestDist = TNumericLimits<float>::Max();
+	TSet<const AActor*> Checked;
+	for (const FOverlapResult& Result : Overlaps)
+	{
+		const AActor* Other = Result.GetActor();
+		if (!Other || Checked.Contains(Other))
+		{
+			continue;
+		}
+		Checked.Add(Other);
+
+		TInlineComponentArray<URepairSlotComponent*> Slots(Other);
+		for (URepairSlotComponent* Slot : Slots)
+		{
+			if (!IsValidTarget(Slot))
+			{
+				continue;
+			}
+			const float Dist = FVector::Dist(Tip, GetTipTargetPoint(Slot));
+			if (Dist < BestDist)
+			{
+				BestDist = Dist;
+				Best = Slot;
+			}
+		}
+	}
+
+	if (Best && BestDist <= EngageSearchRadius)
+	{
+		return TryEngageSlot(Best);
+	}
+	if (Best)
+	{
+		Message(FString::Printf(TEXT("Closest screw is %.0f cm from the tip (TipSlot) - move closer"), BestDist), FColor::Orange);
+	}
+	else
+	{
+		Message(GetTipScrew() ? TEXT("No free hole near the tip") : TEXT("No screw for this tool near the tip"), FColor::Orange);
+	}
+	return false;
 }
 
 // ------------------------------------------------------------
@@ -472,14 +533,24 @@ FVector ARepairScrewdriver::GetTipTargetPoint(const URepairSlotComponent* Slot) 
 	return Point;
 }
 
+FVector ARepairScrewdriver::GetTwistAxis() const
+{
+	// VR without alignment: the tool's own axis (pointing out of the hole, like the slot axis).
+	if (bVRMode && !bVRRequireAlignment)
+	{
+		return -GetToolAxis();
+	}
+	return EngagedSlot ? EngagedSlot->GetUpVector() : FVector::UpVector;
+}
+
 bool ARepairScrewdriver::GetTwistReference(FVector& OutRef) const
 {
 	if (!EngagedSlot)
 	{
 		return false;
 	}
-	// The tool's side axis projected onto the plane perpendicular to the hole axis.
-	const FVector Axis = EngagedSlot->GetUpVector();
+	// The tool's side axis projected onto the plane perpendicular to the twist axis.
+	const FVector Axis = GetTwistAxis();
 	OutRef = FVector::VectorPlaneProject(PartMesh->GetForwardVector(), Axis);
 	if (OutRef.SizeSquared() < KINDA_SMALL_NUMBER)
 	{
@@ -552,7 +623,7 @@ void ARepairScrewdriver::VRUpdate()
 	{
 		const float Dist = FVector::Dist(Tip, GetTipTargetPoint(EngagedSlot));
 		const float Align = FVector::DotProduct(ToolAxis, -EngagedSlot->GetUpVector());
-		if (Dist > VRDisengageDistance || Align < VRDisengageAlignment)
+		if (Dist > VRDisengageDistance || (bVRRequireAlignment && Align < VRDisengageAlignment))
 		{
 			Disengage();
 			return;
@@ -563,7 +634,7 @@ void ARepairScrewdriver::VRUpdate()
 		{
 			if (bHasTwistReference)
 			{
-				const FVector SlotAxis = EngagedSlot->GetUpVector();
+				const FVector SlotAxis = GetTwistAxis();
 				const float SignedRad = FMath::Atan2(
 					FVector::DotProduct(FVector::CrossProduct(PrevTwistReference, CurrentRef), SlotAxis),
 					FVector::DotProduct(PrevTwistReference, CurrentRef));
@@ -616,7 +687,7 @@ void ARepairScrewdriver::VRUpdate()
 			}
 			const float Dist = FVector::Dist(Tip, GetTipTargetPoint(Slot));
 			const float Align = FVector::DotProduct(ToolAxis, -Slot->GetUpVector());
-			if (Dist <= VREngageDistance && Align >= VREngageAlignment && Dist < BestDist)
+			if (Dist <= VREngageDistance && (!bVRRequireAlignment || Align >= VREngageAlignment) && Dist < BestDist)
 			{
 				BestDist = Dist;
 				Best = Slot;

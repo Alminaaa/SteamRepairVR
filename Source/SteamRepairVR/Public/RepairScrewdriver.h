@@ -17,8 +17,9 @@
 //   Empty tip + look at a free screw (desk / bucket) + E -> the screw sticks to the tip.
 //
 // VR use (held by a Proximity hand):
-//   The tool stays in the hand. Bring the tip to a screw / hole with the axis aligned ->
-//   engages automatically. One wrist twist around the tool axis does the job.
+//   The tool stays in the hand. Bring the tip to a screw / hole (any angle) -> engages
+//   automatically. One wrist twist around the tool's own axis does the job.
+//   Trigger = engage the closest screw / hole near the tip (and tells the distance if none).
 //   Moving away / tilting disengages. Empty tip touching a free screw -> picks it.
 //   These checks only run on a timer WHILE the tool is held in VR (no Tick).
 //
@@ -70,11 +71,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VRDisengageDistance = 9.f;
 
-	/** Axis alignment needed to engage (1 = perfectly straight). */
+	/** Require the tool to point into the hole to engage / stay engaged. Off = any angle. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
+	bool bVRRequireAlignment = false;
+
+	/** Axis alignment needed to engage when Require Alignment is on (1 = perfectly straight). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VREngageAlignment = 0.7f;
 
-	/** Disengage when the alignment drops below this. */
+	/** Disengage when the alignment drops below this (only when Require Alignment is on). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VRDisengageAlignment = 0.45f;
 
@@ -102,6 +107,8 @@ public:
 	/** FP: engage with the screw / hole the hand is aiming at. */
 	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
 	bool TryEngageFromAim();
+	bool TryEngageNearTip();
+	FVector GetTwistAxis() const;
 
 	/** Engage with a specific hole. */
 	UFUNCTION(BlueprintCallable, Category = "Repair|Driver")
