@@ -12,6 +12,7 @@
 #include "RepairDayPlan.h"
 #include "RepairDrawer.h"
 #include "RepairEndScreen.h"
+#include "RepairExitDoor.h"
 #include "RepairHatch.h"
 #include "RepairInteractButton.h"
 #include "RepairSaveGame.h"
@@ -323,6 +324,10 @@ void ARepairDayManager::CompleteDay()
 		return;
 	}
 	bDayComplete = true;
+	if (ARepairExitDoor* SubDoor = Cast<ARepairExitDoor>(ExitDoor))
+	{
+		SubDoor->SetCanOpen(true); // the wheel can be turned now
+	}
 	RepairAudio::PlayRandom2D(this, DayCompleteSounds);
 	Message(FString::Printf(TEXT("Day %d done: %d / %d repaired. Use the door to %s."), CurrentDay, RepairedToday, GetItemsTotalToday(),
 		IsLastDay() ? TEXT("finish the shift") : TEXT("end the day")), FColor::Yellow);

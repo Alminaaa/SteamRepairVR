@@ -1,0 +1,154 @@
+// SteamRepairVR - Submarine style exit door.
+//
+// A door with a hand wheel on it. It replaces the simple exit door handle:
+//   1. Day not finished: grabbing the door does nothing except the "door locked" feedback
+//      (the day manager plays DoorLockedSounds and shows how many orders are left).
+//   2. Day finished: grab the WHEEL and turn it (VR: move the hand around the wheel like a
+//      steering wheel; FP: mouse wheel). After WheelDegreesToUnlock the door is unlocked.
+//   3. Grab the door again and PULL it towards you (VR: move the hand back; FP: mouse wheel
+//      down). When it is open more than OpenAngleToExit the day ends.
+// Without turning the wheel the door does not open.
+//
+// Layout (actor space): the root is the hinge line (bottom of the hinge side).
+// The door extends along +Y from the hinge, the player stands on the +X side and the door
+// opens towards +X. The wheel sits on the +X face of the door and turns around its own X.
+// Hand tracking runs on a timer ONLY while held in VR (no Tick).
+//
+// The day manager uses this as its Exit Door (it is a RepairInteractButton).
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RepairInteractButton.h"
+#include "RepairExitDoor.generated.h"
+
+UCLASS(Blueprintable)
+class STEAMREPAIRVR_API ARepairExitDoor : public ARepairInteractButton
+{
+	GENERATED_BODY()
+
+public:
+	ARepairExitDoor();
+
+	// ---------- Components ----------
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|ExitDoor")
+	TObjectPtr<USceneComponent> Root;
+
+	/** Hinge: rotates around its Z axis. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|ExitDoor")
+	TObjectPtr<USceneComponent> DoorPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|ExitDoor")
+	TObjectPtr<UStaticMeshComponent> Door;
+
+	/** Wheel centre: the wheel turns around this component's X axis (red arrow). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|ExitDoor")
+	TObjectPtr<USceneComponent> WheelPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|ExitDoor")
+	TObjectPtr<UStaticMeshComponent> Wheel;
+
+	// ---------- Settings ----------
+
+	/** How far the wheel must be turned (either direction) to unlock the door (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor", meta = (ClampMin = "10.0"))
+	float WheelDegreesToUnlock = 360.f;
+
+	/** Fully open angle of the door (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor", meta = (ClampMin = "10.0", ClampMax = "170.0"))
+	float MaxOpenAngle = 100.f;
+
+	/** The day ends when the door is pulled open this far (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
+	float OpenAngleToExit = 30.f;
+
+	/** FP: wheel degrees per mouse wheel degree. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
+	float FPWheelScale = 1.f;
+
+	/** FP: door degrees per mouse wheel degree. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
+	float FPDoorScale = 0.33f;
+
+	/** VR: hand tracking interval while held (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
+	float VRUpdateInterval = 1.f / 45.f;
+
+	/** VR: the hand lets go when it is this far from the wheel / door handle area (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
+	float VRReleaseDistance = 60.f;
+
+	/** Testing: the door can be opened even if the day is not finished. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
+	bool bAlwaysOpenable = false;
+
+	// ---------- Audio ----------
+
+	/** Played every WheelSoundStep degrees while the wheel turns (squeak / clank). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor|Audio")
+	TArray<TObjectPtr<USoundBase>> WheelTurnSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor|Audio")
+	float WheelSoundStep = 90.f;
+
+	/** The wheel reached the end: the lock opens. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor|Audio")
+	TArray<TObjectPtr<USoundBase>> UnlockSounds;
+
+	/** The door starts to open. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor|Audio")
+	TArray<TObjectPtr<USoundBase>> DoorOpenSounds;
+
+	// ---------- State ----------
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|ExitDoor|State")
+	bool bCanOpen = false;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|ExitDoor|State")
+	float WheelAngle = 0.f;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|ExitDoor|State")
+	bool bUnlocked = false;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|ExitDoor|State")
+	float OpenAngle = 0.f;
+
+	/** Called by the day manager when the day's work is done. */
+	UFUNCTION(BlueprintCallable, Category = "Repair|ExitDoor")
+	void SetCanOpen(bool bNewCanOpen);
+
+	// ---------- IRepairInteractable ----------
+	virtual bool CanGrab_Implementation(URepairHandComponent* Hand) override;
+	virtual void HandleGrab_Implementation(URepairHandComponent* Hand) override;
+	virtual void HandleRelease_Implementation(URepairHandComponent* Hand) override;
+	virtual void ApplyRotation_Implementation(float DeltaDegrees) override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	bool IsOpenable() const { return bCanOpen || bAlwaysOpenable; }
+	void TurnWheel(float DeltaDegrees);
+	void SetDoorAngle(float NewAngle);
+	void StopVR();
+	void VRUpdate();
+	bool GetWheelHandReference(FVector& OutRef) const;
+	float GetDoorHandAngle() const;
+	void Message(const FString& Text, const FColor& Color = FColor::Cyan) const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URepairHandComponent> HoldingHand;
+
+	FTimerHandle VRTimer;
+	/** Rotations set in the Blueprint (the spin is added on top). */
+	FQuat DoorPivotBaseRotation = FQuat::Identity;
+	FQuat WheelPivotBaseRotation = FQuat::Identity;
+	FVector PrevWheelRef = FVector::ZeroVector;
+	bool bHasWheelRef = false;
+	float DoorGrabOffset = 0.f;
+	float NextWheelSoundAt = 0.f;
+	bool bExitFired = false;
+	bool bOpenSoundPlayed = false;
+};

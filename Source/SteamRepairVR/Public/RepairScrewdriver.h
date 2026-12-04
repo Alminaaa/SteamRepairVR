@@ -4,7 +4,7 @@
 // Screwdriver: ToolTag = Tool.Screwdriver. Wrench: ToolTag = Tool.Wrench (different mesh).
 // A tool only drives fasteners whose RequiredToolTag matches its ToolTag.
 //
-// Simple mechanic: ONE twist is enough (TwistDegreesToAct, default 45 degrees).
+// Simple mechanic: ONE twist is enough (TwistDegreesToAct, default 90 degrees).
 // Twisting back and forth does not cancel: each direction is counted on its own.
 //   - Empty tip on a screw in a hole + one twist counter-clockwise: the screw comes out and
 //     sticks to the tip. The player takes it from the tip by hand (or drops it in the bucket).
@@ -23,7 +23,8 @@
 //   Moving away / tilting disengages. Empty tip touching a free screw -> picks it.
 //   These checks only run on a timer WHILE the tool is held in VR (no Tick).
 //
-// Tool axis = mesh +Z, the tip is at the +Z end.
+// Tool axis = from the mesh pivot towards the TipSlot (works with any mesh orientation).
+// bAutoOrientTip turns the TipSlot so a screw on the tip has its head towards the handle.
 
 #pragma once
 
@@ -51,11 +52,23 @@ public:
 
 	/** One twist of this many degrees removes / inserts the screw. Lower = easier. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver", meta = (ClampMin = "5.0"))
-	float TwistDegreesToAct = 45.f;
+	float TwistDegreesToAct = 90.f;
 
 	/** FP: when engaged, snap the tool onto the screw and hold it there. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
 	bool bSnapToTargetWhenEngaged = true;
+
+	/** On start, turn the TipSlot so its Z points back to the handle (screw head towards the handle). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
+	bool bAutoOrientTip = true;
+
+	/** Screw on the tip still upside down? Tick this to turn it 180 degrees. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
+	bool bFlipTipScrew = false;
+
+	/** VR: twist steps smaller than this per update are ignored (hand shake), degrees. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
+	float VRTwistDeadZone = 0.2f;
 
 	// ---------- VR settings ----------
 
@@ -158,6 +171,9 @@ private:
 	FTimerHandle VRTimer;
 	FVector PrevTwistReference = FVector::ZeroVector;
 	bool bHasTwistReference = false;
+
+	/** Tool axis (pivot -> tip) in mesh space, measured at BeginPlay. */
+	FVector ToolAxisLocal = FVector::UpVector;
 
 	/** The hole we just left: do not re-engage until the tip moves away from it. */
 	TWeakObjectPtr<URepairSlotComponent> CooldownSlot;

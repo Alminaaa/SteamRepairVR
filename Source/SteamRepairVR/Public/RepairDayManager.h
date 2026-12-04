@@ -6,6 +6,7 @@
 //   (the order's spare parts appear in the Spare Drawer at the same time)
 //   -> handed in: approved sound if repaired (counted), rejected sound if not (not counted)
 //   -> next order with a ding ... -> all orders of the day handed in -> bell -> exit door
+//   (a RepairExitDoor: turn the wheel, then pull the door open; it only turns after the bell)
 //   -> door: day end sound, screen fades out, progress is saved, the level reloads (next day).
 //   After the LAST day the door shows the End Screen instead and the save is reset.
 //
