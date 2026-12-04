@@ -164,6 +164,12 @@ public:
 	virtual bool IsInstalledCorrectly() const { return true; }
 
 	/**
+	 * While this part sits in a slot, does it block the sibling slots that list that slot
+	 * in "Blocked By Slots"? Always true for normal parts. The hinged lid: only while closed.
+	 */
+	virtual bool BlocksSlotAccess() const { return true; }
+
+	/**
 	 * Can the part land on this slot when released by hand? (used by FindBestSlot)
 	 * Default: every slot except tool tips. The screw inverts this.
 	 */

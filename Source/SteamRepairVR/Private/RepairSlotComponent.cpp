@@ -87,7 +87,8 @@ bool URepairSlotComponent::IsBlockedBy(FName& OutBlocker) const
 	TInlineComponentArray<URepairSlotComponent*> Siblings(OwnerActor);
 	for (const URepairSlotComponent* Sibling : Siblings)
 	{
-		if (Sibling && Sibling != this && Sibling->IsOccupied() && BlockedBySlots.Contains(Sibling->GetFName()))
+		if (Sibling && Sibling != this && Sibling->IsOccupied() && Sibling->CurrentPart->BlocksSlotAccess()
+			&& BlockedBySlots.Contains(Sibling->GetFName()))
 		{
 			OutBlocker = Sibling->GetFName();
 			return true;
