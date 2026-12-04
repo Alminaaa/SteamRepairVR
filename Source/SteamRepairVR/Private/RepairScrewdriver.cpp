@@ -42,6 +42,25 @@ void ARepairScrewdriver::BeginPlay()
 {
 	Super::BeginPlay();
 	TipSlot->ToolTipToolTag = ToolTag; // the tip only accepts fasteners for this tool
+
+	// Tool axis = mesh pivot -> tip (the mesh may use any axis).
+	const FTransform MeshTransform = PartMesh->GetComponentTransform();
+	const FVector ToTip = TipSlot->GetComponentLocation() - MeshTransform.GetLocation();
+	if (ToTip.SizeSquared() > 4.f)
+	{
+		ToolAxisLocal = MeshTransform.InverseTransformVectorNoScale(ToTip).GetSafeNormal();
+	}
+
+	// Tip slot Z must point back to the handle: the screw head then faces the handle.
+	if (bAutoOrientTip || bFlipTipScrew)
+	{
+		FVector SlotZ = bAutoOrientTip ? -GetToolAxis() : TipSlot->GetUpVector();
+		if (bFlipTipScrew)
+		{
+			SlotZ = -SlotZ;
+		}
+		TipSlot->SetWorldRotation(FRotationMatrix::MakeFromZ(SlotZ).Rotator());
+	}
 }
 
 void ARepairScrewdriver::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -252,8 +271,9 @@ void ARepairScrewdriver::AlignToEngagedSlot()
 		TipTarget += SlotUp * TipScrew->ScrewLength;
 	}
 
-	// Tool axis (+Z) points into the hole.
-	SetActorRotation(FRotationMatrix::MakeFromZ(-SlotUp).Rotator(), ETeleportType::TeleportPhysics);
+	// Tool axis (pivot -> tip) points into the hole.
+	const FQuat Turn = FQuat::FindBetweenNormals(GetToolAxis(), -SlotUp);
+	SetActorRotation(Turn * GetActorQuat(), ETeleportType::TeleportPhysics);
 	const FVector TipOffset = TipSlot->GetComponentLocation() - GetActorLocation();
 	SetActorLocation(TipTarget - TipOffset, false, nullptr, ETeleportType::TeleportPhysics);
 
@@ -516,7 +536,8 @@ void ARepairScrewdriver::StopVRMode()
 
 FVector ARepairScrewdriver::GetToolAxis() const
 {
-	return PartMesh->GetUpVector(); // tool axis = mesh +Z, tip in that direction
+	// Tool axis = mesh pivot -> tip (measured at BeginPlay).
+	return PartMesh->GetComponentTransform().TransformVectorNoScale(ToolAxisLocal).GetSafeNormal();
 }
 
 FVector ARepairScrewdriver::GetTipTargetPoint(const URepairSlotComponent* Slot) const
@@ -641,7 +662,7 @@ void ARepairScrewdriver::VRUpdate()
 				// Clockwise seen from above = tighten (negative rotation around the axis).
 				const float TightenDegrees = -FMath::RadiansToDegrees(SignedRad);
 				PrevTwistReference = CurrentRef;
-				if (FMath::Abs(TightenDegrees) > 0.05f)
+				if (FMath::Abs(TightenDegrees) > VRTwistDeadZone)
 				{
 					ApplyTurn(TightenDegrees);
 				}
