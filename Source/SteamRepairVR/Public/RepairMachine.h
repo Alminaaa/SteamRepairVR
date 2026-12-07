@@ -5,6 +5,8 @@
 //     RunHoldTime seconds after the crank stops. Rotators follow the crank.
 //   - One-shot control (RepairValve / button -> HandleActivate): runs for ActivationRunTime
 //     seconds, rotators spin at DegreesPerSecond.
+//   - Valve wheel (RepairValveWheel -> SetValveOpen): runs while the valve is open AND the
+//     machine is repaired; closing the valve stops it.
 // Outputs (only while REPAIRED; a broken machine just plays BrokenSounds):
 //   - Light (bUseLight) on while running.
 //   - Rotators: any scene component (by NAME) on the machine or on its attached parts
@@ -97,6 +99,13 @@ public:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|Machine|State")
 	bool bRunning = false;
 
+	/** Valve wheel opened / closed. Runs while open and repaired. */
+	UFUNCTION(BlueprintCallable, Category = "Repair|Machine")
+	void SetValveOpen(bool bOpen);
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|Machine|State")
+	bool bValveOpen = false;
+
 	virtual void HandleCrankInput(float DeltaDegrees) override;
 	virtual void HandleActivate() override;
 	virtual void NotifyAssemblyChanged() override;
@@ -116,6 +125,7 @@ protected:
 
 private:
 	void ReportBroken();
+	void UpdateValveRun();
 	void StopRunning() { SetRunning(false); }
 	void TimedRunStep();
 	void ApplyRotators(float CrankDegrees, float DeltaSeconds);
@@ -125,6 +135,7 @@ private:
 	FTimerHandle TimedRunTimer;
 	float TimedRunRemaining = 0.f;
 	double LastBrokenReportTime = -100.0;
+	bool bValveRunning = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> RunningAudio;

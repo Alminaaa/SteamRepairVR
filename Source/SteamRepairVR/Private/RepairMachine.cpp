@@ -140,7 +140,34 @@ void ARepairMachine::HandleRepairStateChanged(bool bRepaired)
 			World->GetTimerManager().ClearTimer(TimedRunTimer);
 		}
 		SetRunning(false);
+		bValveRunning = false;
 	}
+	else
+	{
+		// Repaired with the valve already open: it starts now.
+		UpdateValveRun();
+	}
+}
+
+void ARepairMachine::SetValveOpen(bool bOpen)
+{
+	bValveOpen = bOpen;
+	if (bOpen && !bIsRepaired)
+	{
+		ReportBroken(); // nothing flows while broken
+	}
+	UpdateValveRun();
+}
+
+void ARepairMachine::UpdateValveRun()
+{
+	const bool bWant = bValveOpen && bIsRepaired;
+	if (bWant == bValveRunning)
+	{
+		return;
+	}
+	bValveRunning = bWant;
+	SetRunning(bWant);
 }
 
 // ------------------------------------------------------------

@@ -72,9 +72,11 @@ public:
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-private:
 	void UpdateVisual();
-	void TurnBy(float DeltaDegrees);
+	/** Turn input (FP wheel or VR hand). Subclasses (valve wheel) change what it does. */
+	virtual void TurnBy(float DeltaDegrees);
+
+private:
 
 	void StartVRMode();
 	void StopVRMode();
