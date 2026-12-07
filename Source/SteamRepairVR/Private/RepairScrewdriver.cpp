@@ -52,7 +52,8 @@ void ARepairScrewdriver::BeginPlay()
 	}
 
 	// Tip slot Z must point back to the handle: the screw head then faces the handle.
-	if (bAutoOrientTip || bFlipTipScrew)
+	// A wrench holds the bolt across the jaw: its TipSlot keeps the Blueprint rotation.
+	if (!bWrenchStyle && (bAutoOrientTip || bFlipTipScrew))
 	{
 		FVector SlotZ = bAutoOrientTip ? -GetToolAxis() : TipSlot->GetUpVector();
 		if (bFlipTipScrew)
@@ -271,8 +272,11 @@ void ARepairScrewdriver::AlignToEngagedSlot()
 		TipTarget += SlotUp * TipScrew->ScrewLength;
 	}
 
-	// Tool axis (pivot -> tip) points into the hole.
-	const FQuat Turn = FQuat::FindBetweenNormals(GetToolAxis(), -SlotUp);
+	// Screwdriver: tool axis (pivot -> tip) points into the hole.
+	// Wrench: the jaw's bolt axis (TipSlot Z) lines up with the hole axis.
+	const FQuat Turn = bWrenchStyle
+		? FQuat::FindBetweenNormals(TipSlot->GetUpVector(), SlotUp)
+		: FQuat::FindBetweenNormals(GetToolAxis(), -SlotUp);
 	SetActorRotation(Turn * GetActorQuat(), ETeleportType::TeleportPhysics);
 	const FVector TipOffset = TipSlot->GetComponentLocation() - GetActorLocation();
 	SetActorLocation(TipTarget - TipOffset, false, nullptr, ETeleportType::TeleportPhysics);
@@ -556,6 +560,11 @@ FVector ARepairScrewdriver::GetTipTargetPoint(const URepairSlotComponent* Slot) 
 
 FVector ARepairScrewdriver::GetTwistAxis() const
 {
+	// Wrench: always around the bolt.
+	if (bWrenchStyle)
+	{
+		return EngagedSlot ? EngagedSlot->GetUpVector() : FVector::UpVector;
+	}
 	// VR without alignment: the tool's own axis (pointing out of the hole, like the slot axis).
 	if (bVRMode && !bVRRequireAlignment)
 	{
@@ -570,8 +579,19 @@ bool ARepairScrewdriver::GetTwistReference(FVector& OutRef) const
 	{
 		return false;
 	}
-	// The tool's side axis projected onto the plane perpendicular to the twist axis.
 	const FVector Axis = GetTwistAxis();
+
+	// Wrench: the handle direction around the bolt.
+	if (bWrenchStyle)
+	{
+		OutRef = FVector::VectorPlaneProject(GetToolAxis(), Axis);
+		if (OutRef.SizeSquared() > 0.01f)
+		{
+			return OutRef.Normalize();
+		}
+	}
+
+	// The tool's side axis projected onto the plane perpendicular to the twist axis.
 	OutRef = FVector::VectorPlaneProject(PartMesh->GetForwardVector(), Axis);
 	if (OutRef.SizeSquared() < KINDA_SMALL_NUMBER)
 	{

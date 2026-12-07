@@ -58,6 +58,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
 	bool bSnapToTargetWhenEngaged = true;
 
+	/**
+	 * Wrench: the tool swings AROUND THE BOLT (the bolt's axis), not around its own axis.
+	 * The turn is measured from the handle direction (pivot -> TipSlot) around the bolt axis.
+	 * The TipSlot keeps the rotation set in the Blueprint (auto orient is skipped):
+	 * point its blue arrow the way the bolt sticks out of the jaw.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
+	bool bWrenchStyle = false;
+
 	/** On start, turn the TipSlot so its Z points back to the handle (screw head towards the handle). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver")
 	bool bAutoOrientTip = true;
