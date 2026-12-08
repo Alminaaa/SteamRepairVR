@@ -84,6 +84,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
 	bool bAlwaysOpenable = false;
 
+	/**
+	 * On start, move WheelPivot to the CENTRE of the wheel mesh and point its X along the
+	 * wheel's thinnest side (its turning axis). The wheel itself does not move.
+	 * Use it when the wheel mesh pivot is not in the middle of the wheel (e.g. exported at
+	 * the door's origin). Turn off to use WheelPivot exactly as placed in the Blueprint.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
+	bool bAutoCenterWheel = true;
+
 	// ---------- Audio ----------
 
 	/** Played every WheelSoundStep degrees while the wheel turns (squeak / clank). */
@@ -132,6 +141,7 @@ protected:
 private:
 	bool IsOpenable() const { return bCanOpen || bAlwaysOpenable; }
 	void TurnWheel(float DeltaDegrees);
+	void AutoCenterWheel();
 	void SetDoorAngle(float NewAngle);
 	void StopVR();
 	void VRUpdate();

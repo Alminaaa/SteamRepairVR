@@ -66,8 +66,43 @@ ARepairExitDoor::ARepairExitDoor()
 void ARepairExitDoor::BeginPlay()
 {
 	Super::BeginPlay();
+	if (bAutoCenterWheel)
+	{
+		AutoCenterWheel();
+	}
 	DoorPivotBaseRotation = DoorPivot->GetRelativeRotation().Quaternion();
 	WheelPivotBaseRotation = WheelPivot->GetRelativeRotation().Quaternion();
+}
+
+void ARepairExitDoor::AutoCenterWheel()
+{
+	const UStaticMesh* WheelMesh = Wheel ? Wheel->GetStaticMesh() : nullptr;
+	if (!WheelMesh)
+	{
+		return;
+	}
+
+	// Wheel mesh bounds in its own space -> centre in world, thinnest side = turning axis.
+	const FBox LocalBox = WheelMesh->GetBoundingBox();
+	const FTransform WheelWorld = Wheel->GetComponentTransform();
+	const FVector Extent = LocalBox.GetExtent() * WheelWorld.GetScale3D().GetAbs();
+
+	int32 ThinAxis = 0;
+	if (Extent.Y < Extent[ThinAxis]) { ThinAxis = 1; }
+	if (Extent.Z < Extent[ThinAxis]) { ThinAxis = 2; }
+	const FVector LocalAxis = ThinAxis == 0 ? FVector::ForwardVector : ThinAxis == 1 ? FVector::RightVector : FVector::UpVector;
+
+	FVector AxisWorld = WheelWorld.TransformVectorNoScale(LocalAxis).GetSafeNormal();
+	// Keep the axis pointing to the player side (+X of the door actor).
+	if (FVector::DotProduct(AxisWorld, GetActorForwardVector()) < 0.f)
+	{
+		AxisWorld = -AxisWorld;
+	}
+	const FVector CentreWorld = WheelWorld.TransformPosition(LocalBox.GetCenter());
+
+	// Move the pivot, then put the wheel back where it was (it is a child of the pivot).
+	WheelPivot->SetWorldLocationAndRotation(CentreWorld, FRotationMatrix::MakeFromX(AxisWorld).Rotator());
+	Wheel->SetWorldTransform(WheelWorld);
 }
 
 void ARepairExitDoor::EndPlay(const EEndPlayReason::Type EndPlayReason)
