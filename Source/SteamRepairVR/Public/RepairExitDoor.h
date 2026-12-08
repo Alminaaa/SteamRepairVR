@@ -10,9 +10,11 @@
 //      down). When it is open more than OpenAngleToExit the day ends.
 // Without turning the wheel the door does not open.
 //
-// Layout (actor space): the root is the hinge line (bottom of the hinge side).
-// The door extends along +Y from the hinge, the player stands on the +X side and the door
-// opens towards +X. The wheel sits on the +X face of the door and turns around its own X.
+// HINGE: a separate marker. Put the "Hinge" component on the door's hinge edge with its
+// BLUE arrow (Z) along the hinge line (upright). Moving it does NOT move the door: the door
+// (DoorPivot + Door + wheel) keeps its Blueprint pose as "closed" and swings around the Hinge.
+// Pull to open: by default the door opens towards whoever grabs it (bOpenTowardsPlayer).
+// The wheel turns around WheelPivot's X (auto-centred on the wheel mesh, bAutoCenterWheel).
 // Hand tracking runs on a timer ONLY while held in VR (no Tick).
 //
 // The day manager uses this as its Exit Door (it is a RepairInteractButton).
@@ -36,7 +38,11 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|ExitDoor")
 	TObjectPtr<USceneComponent> Root;
 
-	/** Hinge: rotates around its Z axis. */
+	/** Hinge line: the door swings around this component's Z axis (blue arrow). Does not move the door. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|ExitDoor")
+	TObjectPtr<USceneComponent> Hinge;
+
+	/** The moving door frame (Door and the wheel are under it). Its Blueprint pose = closed. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|ExitDoor")
 	TObjectPtr<USceneComponent> DoorPivot;
 
@@ -93,6 +99,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
 	bool bAutoCenterWheel = true;
 
+	/** The door swings towards the player who grabs it (pull to open). Off: use bInvertOpenDirection. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
+	bool bOpenTowardsPlayer = true;
+
+	/** Only when bOpenTowardsPlayer is off: tick if the door opens the wrong way. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|ExitDoor")
+	bool bInvertOpenDirection = false;
+
 	// ---------- Audio ----------
 
 	/** Played every WheelSoundStep degrees while the wheel turns (squeak / clank). */
@@ -148,23 +162,30 @@ private:
 	bool GetWheelHandReference(FVector& OutRef) const;
 	bool GetWheelTwistReference(FVector& OutRef) const;
 	static float SignedAngleAround(const FVector& From, const FVector& To, const FVector& Axis);
-	float GetDoorHandAngle() const;
+	void BeginDoorMode();
+	FVector GetHingeAxisWorld() const;
+	bool GetDoorHandReference(FVector& OutRef) const;
 	void Message(const FString& Text, const FColor& Color = FColor::Cyan) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<URepairHandComponent> HoldingHand;
 
 	FTimerHandle VRTimer;
-	/** Rotations set in the Blueprint (the spin is added on top). */
-	FQuat DoorPivotBaseRotation = FQuat::Identity;
+	/** Wheel rotation set in the Blueprint (the spin is added on top). */
 	FQuat WheelPivotBaseRotation = FQuat::Identity;
+	/** DoorPivot pose in the Blueprint (closed), relative to Root. */
+	FTransform DoorClosedPose = FTransform::Identity;
+	/** +1 / -1: which way "open" turns around the hinge axis. */
+	float OpenSign = 1.f;
+	bool bOpenSignChosen = false;
+	FVector PrevDoorRef = FVector::ZeroVector;
+	bool bHasDoorRef = false;
 	FVector PrevWheelRef = FVector::ZeroVector;
 	bool bHasWheelRef = false;
 	/** Wrist twist: the hand axis used as reference (0 = forward, 1 = right, 2 = up). */
 	int32 TwistHandAxis = 1;
 	FVector PrevTwistRef = FVector::ZeroVector;
 	bool bHasTwistRef = false;
-	float DoorGrabOffset = 0.f;
 	float NextWheelSoundAt = 0.f;
 	bool bExitFired = false;
 	bool bOpenSoundPlayed = false;

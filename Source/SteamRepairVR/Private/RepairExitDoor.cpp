@@ -40,6 +40,10 @@ ARepairExitDoor::ARepairExitDoor()
 	Mesh->SetStaticMesh(nullptr);
 	Mesh->SetRelativeScale3D(FVector(1.f));
 
+	// Hinge marker: on the hinge edge, blue arrow (Z) along the hinge line. Default = the root.
+	Hinge = CreateDefaultSubobject<USceneComponent>(TEXT("Hinge"));
+	Hinge->SetupAttachment(Root);
+
 	DoorPivot = CreateDefaultSubobject<USceneComponent>(TEXT("DoorPivot"));
 	DoorPivot->SetupAttachment(Root);
 
@@ -70,7 +74,7 @@ void ARepairExitDoor::BeginPlay()
 	{
 		AutoCenterWheel();
 	}
-	DoorPivotBaseRotation = DoorPivot->GetRelativeRotation().Quaternion();
+	DoorClosedPose = DoorPivot->GetRelativeTransform();
 	WheelPivotBaseRotation = WheelPivot->GetRelativeRotation().Quaternion();
 }
 
@@ -170,7 +174,7 @@ void ARepairExitDoor::HandleGrab_Implementation(URepairHandComponent* Hand)
 	else
 	{
 		Message(bVR ? TEXT("Pull the door towards you") : TEXT("Mouse wheel DOWN to pull the door open"));
-		DoorGrabOffset = OpenAngle - GetDoorHandAngle();
+		BeginDoorMode();
 	}
 
 	if (bVR)
@@ -232,7 +236,7 @@ void ARepairExitDoor::TurnWheel(float DeltaDegrees)
 		Message(TEXT("Unlocked - pull the door"), FColor::Green);
 
 		// Switch to door mode while still holding (VR: pull right away).
-		DoorGrabOffset = OpenAngle - GetDoorHandAngle();
+		BeginDoorMode();
 	}
 }
 
@@ -243,8 +247,15 @@ void ARepairExitDoor::SetDoorAngle(float NewAngle)
 		return;
 	}
 	OpenAngle = FMath::Clamp(NewAngle, 0.f, MaxOpenAngle);
-	// Negative yaw swings the free edge (+Y) towards +X (the player).
-	DoorPivot->SetRelativeRotation(FQuat(FVector::UpVector, -FMath::DegreesToRadians(OpenAngle)) * DoorPivotBaseRotation);
+
+	// Swing the closed door pose around the Hinge's Z axis (all in Root space).
+	const FTransform HingeT = Hinge->GetRelativeTransform();
+	const FQuat HingeRot = HingeT.GetRotation();
+	const FQuat Swing = HingeRot * FQuat(FVector::UpVector, OpenSign * FMath::DegreesToRadians(OpenAngle)) * HingeRot.Inverse();
+	const FVector HingePos = HingeT.GetLocation();
+	DoorPivot->SetRelativeLocationAndRotation(
+		HingePos + Swing.RotateVector(DoorClosedPose.GetLocation() - HingePos),
+		Swing * DoorClosedPose.GetRotation());
 
 	if (!bOpenSoundPlayed && OpenAngle > 3.f)
 	{
@@ -322,15 +333,46 @@ bool ARepairExitDoor::GetWheelHandReference(FVector& OutRef) const
 	return OutRef.Normalize();
 }
 
-float ARepairExitDoor::GetDoorHandAngle() const
+FVector ARepairExitDoor::GetHingeAxisWorld() const
+{
+	return Hinge->GetUpVector();
+}
+
+bool ARepairExitDoor::GetDoorHandReference(FVector& OutRef) const
 {
 	if (!HoldingHand)
 	{
-		return OpenAngle;
+		return false;
 	}
-	// Hand position in actor space, around the hinge: 0 = along +Y (closed), 90 = along +X.
-	const FVector Local = GetActorTransform().InverseTransformPosition(HoldingHand->GetComponentLocation()) - DoorPivot->GetRelativeLocation();
-	return FMath::RadiansToDegrees(FMath::Atan2(Local.X, Local.Y));
+	OutRef = FVector::VectorPlaneProject(HoldingHand->GetComponentLocation() - Hinge->GetComponentLocation(), GetHingeAxisWorld());
+	if (OutRef.SizeSquared() < 25.f)
+	{
+		return false; // hand right on the hinge line
+	}
+	return OutRef.Normalize();
+}
+
+void ARepairExitDoor::BeginDoorMode()
+{
+	// Pick the opening direction once: the door's middle moves towards the hand (pull).
+	if (!bOpenSignChosen)
+	{
+		if (bOpenTowardsPlayer && HoldingHand)
+		{
+			const FVector Axis = GetHingeAxisWorld();
+			const FVector Centre = Door->Bounds.Origin;
+			const FVector MoveDir = FVector::CrossProduct(Axis, Centre - Hinge->GetComponentLocation());
+			const FVector ToHand = HoldingHand->GetComponentLocation() - Centre;
+			OpenSign = FVector::DotProduct(MoveDir, ToHand) >= 0.f ? 1.f : -1.f;
+			bOpenSignChosen = true;
+		}
+		else if (!bOpenTowardsPlayer)
+		{
+			OpenSign = bInvertOpenDirection ? -1.f : 1.f;
+			bOpenSignChosen = true;
+		}
+	}
+	bHasDoorRef = GetDoorHandReference(PrevDoorRef);
 }
 
 void ARepairExitDoor::VRUpdate()
@@ -341,7 +383,7 @@ void ARepairExitDoor::VRUpdate()
 		return;
 	}
 
-	const FVector Anchor = bUnlocked ? Door->GetComponentLocation() : WheelPivot->GetComponentLocation();
+	const FVector Anchor = bUnlocked ? Door->Bounds.Origin : WheelPivot->GetComponentLocation();
 	const float Limit = bUnlocked ? VRReleaseDistance + 60.f : VRReleaseDistance; // the door is big
 	if (FVector::Dist(HoldingHand->GetComponentLocation(), Anchor) > Limit)
 	{
@@ -351,7 +393,18 @@ void ARepairExitDoor::VRUpdate()
 
 	if (bUnlocked)
 	{
-		SetDoorAngle(GetDoorHandAngle() + DoorGrabOffset);
+		// The door follows the hand around the hinge.
+		FVector CurrentDoorRef;
+		if (GetDoorHandReference(CurrentDoorRef))
+		{
+			if (bHasDoorRef)
+			{
+				const float Delta = SignedAngleAround(PrevDoorRef, CurrentDoorRef, GetHingeAxisWorld());
+				SetDoorAngle(OpenAngle + Delta * OpenSign);
+			}
+			PrevDoorRef = CurrentDoorRef;
+			bHasDoorRef = true;
+		}
 		return;
 	}
 
