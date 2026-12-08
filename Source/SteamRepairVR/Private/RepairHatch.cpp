@@ -47,6 +47,10 @@ ARepairHatch::ARepairHatch()
 	Shelf->SetRelativeLocation(FVector(-27.f, 0.f, -1.f));
 	Shelf->SetRelativeScale3D(FVector(0.5f, 0.5f, 0.02f));
 
+	// Hinge marker: on the hinge line, green arrow (Y) along it. Default = the root.
+	Hinge = CreateDefaultSubobject<USceneComponent>(TEXT("Hinge"));
+	Hinge->SetupAttachment(Root);
+
 	DoorPivot = CreateDefaultSubobject<USceneComponent>(TEXT("DoorPivot"));
 	DoorPivot->SetupAttachment(Root);
 
@@ -78,6 +82,21 @@ ARepairHatch::ARepairHatch()
 	InsideVolume->SetCanEverAffectNavigation(false);
 }
 
+void ARepairHatch::BeginPlay()
+{
+	Super::BeginPlay();
+	CaptureClosedPose();
+}
+
+void ARepairHatch::CaptureClosedPose()
+{
+	if (!bClosedPoseCaptured)
+	{
+		DoorClosedPose = DoorPivot->GetRelativeTransform();
+		bClosedPoseCaptured = true;
+	}
+}
+
 void ARepairHatch::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UWorld* World = GetWorld())
@@ -91,8 +110,18 @@ void ARepairHatch::SetOpenAngle(float NewAngle)
 {
 	OpenAngle = FMath::Clamp(NewAngle, 0.f, MaxOpenAngle);
 
-	// Negative pitch tips the top of the door towards +X (the player).
-	DoorPivot->SetRelativeRotation(FRotator(-OpenAngle, 0.f, 0.f));
+	CaptureClosedPose();
+
+	// Swing the closed door pose around the Hinge (all in Root space).
+	// In the Hinge's own frame: negative pitch tips the top of the door towards +X (the player).
+	const FTransform HingeT = Hinge->GetRelativeTransform();
+	const FQuat HingeRot = HingeT.GetRotation();
+	const FQuat Swing = HingeRot * FRotator(-OpenAngle, 0.f, 0.f).Quaternion() * HingeRot.Inverse();
+	const FVector HingePos = HingeT.GetLocation();
+
+	const FVector NewLocation = HingePos + Swing.RotateVector(DoorClosedPose.GetLocation() - HingePos);
+	const FQuat NewRotation = Swing * DoorClosedPose.GetRotation();
+	DoorPivot->SetRelativeLocationAndRotation(NewLocation, NewRotation);
 
 	if (!bIsOpen && OpenAngle > OpenThreshold)
 	{
@@ -147,8 +176,8 @@ float ARepairHatch::GetHandAngle() const
 	{
 		return OpenAngle;
 	}
-	// Hand position in the hatch's space, relative to the hinge.
-	const FVector Local = GetActorTransform().InverseTransformPosition(HoldingHand->GetComponentLocation()) - DoorPivot->GetRelativeLocation();
+	// Hand position in the Hinge's own space.
+	const FVector Local = Hinge->GetComponentTransform().InverseTransformPositionNoScale(HoldingHand->GetComponentLocation());
 	// 0 = hand straight above the hinge (closed), 90 = hand towards the player (open).
 	return FMath::RadiansToDegrees(FMath::Atan2(Local.X, Local.Z));
 }

@@ -6,7 +6,11 @@
 // inside and CLOSE the door. The day manager listens to HatchClosed.
 //
 // Orientation: the actor's +X (red arrow) must point TOWARDS THE PLAYER.
-// The root is the hinge line (bottom front edge of the opening).
+//
+// HINGE: a separate marker. Put the "Hinge" component on the hinge line (bottom edge of the
+// door) and point its GREEN arrow (Y) along that line. Moving it does NOT move the door.
+// The door (DoorPivot + Door + Handle) stays exactly where it is placed in the Blueprint;
+// the code swings it around the Hinge. DoorPivot may be moved / rotated freely now.
 //
 //   VR : hold the door and move the hand down / towards you (timer only while held).
 //   FP : grab the door (left click) and use the mouse wheel (down = open, up = close).
@@ -43,7 +47,11 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Hatch")
 	TObjectPtr<UStaticMeshComponent> Shelf;
 
-	/** Hinge (rotates around its Y axis). */
+	/** Hinge line: the door swings around this component's Y axis (green arrow). Does not move the door. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Hatch")
+	TObjectPtr<USceneComponent> Hinge;
+
+	/** The moving door frame (Door + Handle are under it). Its Blueprint pose = closed. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|Hatch")
 	TObjectPtr<USceneComponent> DoorPivot;
 
@@ -136,12 +144,19 @@ public:
 	virtual void HandleUse_Implementation(bool bPressed) override {}
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	float GetHandAngle() const;
 	void VRUpdate();
 
+	void CaptureClosedPose();
+
 	FTimerHandle VRTimer;
 	float GrabAngleOffset = 0.f;
+
+	/** DoorPivot pose in the Blueprint (closed), relative to Root. */
+	FTransform DoorClosedPose = FTransform::Identity;
+	bool bClosedPoseCaptured = false;
 };

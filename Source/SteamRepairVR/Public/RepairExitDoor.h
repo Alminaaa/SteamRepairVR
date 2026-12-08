@@ -4,7 +4,8 @@
 //   1. Day not finished: grabbing the door does nothing except the "door locked" feedback
 //      (the day manager plays DoorLockedSounds and shows how many orders are left).
 //   2. Day finished: grab the WHEEL and turn it (VR: move the hand around the wheel like a
-//      steering wheel; FP: mouse wheel). After WheelDegreesToUnlock the door is unlocked.
+//      steering wheel, or grab the hub and twist the wrist; FP: mouse wheel).
+//      After WheelDegreesToUnlock the door is unlocked.
 //   3. Grab the door again and PULL it towards you (VR: move the hand back; FP: mouse wheel
 //      down). When it is open more than OpenAngleToExit the day ends.
 // Without turning the wheel the door does not open.
@@ -135,6 +136,8 @@ private:
 	void StopVR();
 	void VRUpdate();
 	bool GetWheelHandReference(FVector& OutRef) const;
+	bool GetWheelTwistReference(FVector& OutRef) const;
+	static float SignedAngleAround(const FVector& From, const FVector& To, const FVector& Axis);
 	float GetDoorHandAngle() const;
 	void Message(const FString& Text, const FColor& Color = FColor::Cyan) const;
 
@@ -147,6 +150,10 @@ private:
 	FQuat WheelPivotBaseRotation = FQuat::Identity;
 	FVector PrevWheelRef = FVector::ZeroVector;
 	bool bHasWheelRef = false;
+	/** Wrist twist: the hand axis used as reference (0 = forward, 1 = right, 2 = up). */
+	int32 TwistHandAxis = 1;
+	FVector PrevTwistRef = FVector::ZeroVector;
+	bool bHasTwistRef = false;
 	float DoorGrabOffset = 0.f;
 	float NextWheelSoundAt = 0.f;
 	bool bExitFired = false;

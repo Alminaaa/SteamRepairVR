@@ -113,6 +113,24 @@ void ARepairExitDoor::HandleGrab_Implementation(URepairHandComponent* Hand)
 	{
 		Message(bVR ? TEXT("Turn the wheel") : TEXT("Turn the wheel with the mouse wheel, click to let go"));
 		bHasWheelRef = bVR && GetWheelHandReference(PrevWheelRef);
+
+		// Wrist twist: use the hand axis most perpendicular to the wheel axis.
+		if (bVR && Hand)
+		{
+			const FVector Axis = WheelPivot->GetForwardVector();
+			const FVector HandAxes[3] = { Hand->GetForwardVector(), Hand->GetRightVector(), Hand->GetUpVector() };
+			float BestDot = 2.f;
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				const float Dot = FMath::Abs(FVector::DotProduct(HandAxes[Index], Axis));
+				if (Dot < BestDot)
+				{
+					BestDot = Dot;
+					TwistHandAxis = Index;
+				}
+			}
+			bHasTwistRef = GetWheelTwistReference(PrevTwistRef);
+		}
 	}
 	else
 	{
@@ -226,6 +244,31 @@ void ARepairExitDoor::StopVR()
 		World->GetTimerManager().ClearTimer(VRTimer);
 	}
 	bHasWheelRef = false;
+	bHasTwistRef = false;
+}
+
+float ARepairExitDoor::SignedAngleAround(const FVector& From, const FVector& To, const FVector& Axis)
+{
+	return FMath::RadiansToDegrees(FMath::Atan2(
+		FVector::DotProduct(FVector::CrossProduct(From, To), Axis),
+		FVector::DotProduct(From, To)));
+}
+
+bool ARepairExitDoor::GetWheelTwistReference(FVector& OutRef) const
+{
+	if (!HoldingHand)
+	{
+		return false;
+	}
+	const FVector HandAxis = TwistHandAxis == 0 ? HoldingHand->GetForwardVector()
+		: TwistHandAxis == 1 ? HoldingHand->GetRightVector()
+		: HoldingHand->GetUpVector();
+	OutRef = FVector::VectorPlaneProject(HandAxis, WheelPivot->GetForwardVector());
+	if (OutRef.SizeSquared() < 0.01f)
+	{
+		return false;
+	}
+	return OutRef.Normalize();
 }
 
 bool ARepairExitDoor::GetWheelHandReference(FVector& OutRef) const
@@ -277,25 +320,40 @@ void ARepairExitDoor::VRUpdate()
 		return;
 	}
 
+	// Two ways to turn, the bigger one wins each update (no double counting):
+	//   arc   = the hand moves around the wheel centre (holding the rim)
+	//   twist = the wrist rotates (holding the hub)
+	const FVector Axis = WheelPivot->GetForwardVector();
+	float ArcDegrees = 0.f;
+	float TwistDegrees = 0.f;
+
 	FVector CurrentRef;
-	if (!GetWheelHandReference(CurrentRef))
+	if (GetWheelHandReference(CurrentRef))
 	{
-		return;
-	}
-	if (!bHasWheelRef)
-	{
+		if (bHasWheelRef)
+		{
+			ArcDegrees = SignedAngleAround(PrevWheelRef, CurrentRef, Axis);
+		}
 		PrevWheelRef = CurrentRef;
 		bHasWheelRef = true;
-		return;
+	}
+	else
+	{
+		bHasWheelRef = false; // too close to the centre: arc is unreliable
 	}
 
-	const FVector Axis = WheelPivot->GetForwardVector();
-	const float SignedRad = FMath::Atan2(
-		FVector::DotProduct(FVector::CrossProduct(PrevWheelRef, CurrentRef), Axis),
-		FVector::DotProduct(PrevWheelRef, CurrentRef));
-	PrevWheelRef = CurrentRef;
+	FVector CurrentTwist;
+	if (GetWheelTwistReference(CurrentTwist))
+	{
+		if (bHasTwistRef)
+		{
+			TwistDegrees = SignedAngleAround(PrevTwistRef, CurrentTwist, Axis);
+		}
+		PrevTwistRef = CurrentTwist;
+		bHasTwistRef = true;
+	}
 
-	const float Degrees = FMath::RadiansToDegrees(SignedRad);
+	const float Degrees = FMath::Abs(TwistDegrees) > FMath::Abs(ArcDegrees) ? TwistDegrees : ArcDegrees;
 	if (FMath::Abs(Degrees) > 0.2f)
 	{
 		TurnWheel(Degrees);
