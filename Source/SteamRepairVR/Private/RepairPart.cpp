@@ -380,6 +380,11 @@ void ARepairPart::DestroyWithAttachedParts()
 // ------------------------------------------------------------
 bool ARepairPart::CanGrab_Implementation(URepairHandComponent* Hand)
 {
+	// Fixed part in its slot: can be held, but it does not come out.
+	if (bCannotBeRemoved && CurrentSlot)
+	{
+		return !IsHeld();
+	}
 	return GetLockReason().IsEmpty();
 }
 
@@ -387,6 +392,14 @@ void ARepairPart::HandleGrab_Implementation(URepairHandComponent* Hand)
 {
 	if (!Hand)
 	{
+		return;
+	}
+
+	// Fixed part: the hand only holds it, it stays in the slot with its collision.
+	if (bCannotBeRemoved && CurrentSlot)
+	{
+		HoldingHand = Hand;
+		bHasBeenHandled = true;
 		return;
 	}
 
@@ -416,6 +429,13 @@ void ARepairPart::HandleGrab_Implementation(URepairHandComponent* Hand)
 
 void ARepairPart::HandleRelease_Implementation(URepairHandComponent* Hand)
 {
+	// Fixed part: just let go, it never left the slot.
+	if (bCannotBeRemoved && CurrentSlot)
+	{
+		HoldingHand = nullptr;
+		return;
+	}
+
 	HoldingHand = nullptr;
 	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 

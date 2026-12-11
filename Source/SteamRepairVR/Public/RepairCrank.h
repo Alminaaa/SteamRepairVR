@@ -70,6 +70,9 @@ public:
 	virtual void ApplyRotation_Implementation(float DeltaDegrees) override;
 
 protected:
+	/** Turning centre in actor space (AttachPoint at the moment of seating). Subclasses may move it. */
+	FVector SeatedPivotLocal = FVector::ZeroVector;
+
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	void UpdateVisual();
@@ -86,8 +89,6 @@ private:
 	FVector GetPivotWorld() const;
 
 	FTransform SeatedRelativeTransform = FTransform::Identity;
-	/** AttachPoint position in actor space at the moment of seating. */
-	FVector SeatedPivotLocal = FVector::ZeroVector;
 	FTimerHandle VRTimer;
 	FVector PrevHandReference = FVector::ZeroVector;
 	bool bHasHandReference = false;

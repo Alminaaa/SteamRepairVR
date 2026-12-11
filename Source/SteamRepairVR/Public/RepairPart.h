@@ -74,6 +74,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Repair")
 	bool bIsFastener = false;
 
+	/** Fixed part (cage, frame): can be held but stays in its slot (keeps its collision) and never blocks other slots. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair")
+	bool bCannotBeRemoved = false;
+
 	/** Radius used to look for slots when released (cm). Must be bigger than the slot snap radius. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair", meta = (ClampMin = "1.0"))
 	float SlotSearchRadius = 30.f;
@@ -167,7 +171,7 @@ public:
 	 * While this part sits in a slot, does it block the sibling slots that list that slot
 	 * in "Blocked By Slots"? Always true for normal parts. The hinged lid: only while closed.
 	 */
-	virtual bool BlocksSlotAccess() const { return true; }
+	virtual bool BlocksSlotAccess() const { return !bCannotBeRemoved; }
 
 	/**
 	 * Can the part land on this slot when released by hand? (used by FindBestSlot)

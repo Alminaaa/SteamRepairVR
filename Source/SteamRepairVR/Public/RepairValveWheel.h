@@ -33,6 +33,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Valve", meta = (ClampMin = "10.0", ClampMax = "720.0"))
 	float OpenDegrees = 90.f;
 
+	/**
+	 * Turn around the centre of the wheel mesh (its bounds), around its thinnest side.
+	 * Use this when the mesh pivot is not in the middle of the wheel. Overrides AttachPoint / TurnAxis
+	 * for the turning only (the AttachPoint is still used to snap). Untick to set them by hand.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Valve")
+	bool bAutoCenterWheel = true;
+
 	/** Opens the wrong way? Tick this. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Valve")
 	bool bInvertOpenDirection = false;
@@ -57,4 +65,5 @@ protected:
 
 private:
 	void SetOpen(bool bNewOpen);
+	void AutoCenterWheel();
 };
