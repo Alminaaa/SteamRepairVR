@@ -11,6 +11,7 @@
 #include "RepairAudio.h"
 #include "RepairCollision.h"
 #include "RepairHandComponent.h"
+#include "RepairSlotComponent.h"
 
 ARepairOiler::ARepairOiler()
 {
@@ -127,6 +128,11 @@ void ARepairOiler::DripStep()
 		ARepairPart* Part = Cast<ARepairPart>(Hit.GetActor());
 		if (Part && Part != this && Part->bNeedsOil && !Part->bIsOiled)
 		{
+			// Covered (its slot is blocked, e.g. a lid is still on): no oil gets in.
+			if (Part->CurrentSlot && Part->CurrentSlot->IsBlocked())
+			{
+				continue;
+			}
 			Part->AddOil(DripInterval);
 			if (bDrawDebug)
 			{

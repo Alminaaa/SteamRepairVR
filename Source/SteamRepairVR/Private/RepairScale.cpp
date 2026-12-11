@@ -32,6 +32,7 @@ void ARepairScale::BeginPlay()
 void ARepairScale::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(RecheckTimer);
+	GetWorldTimerManager().ClearTimer(SwingTimer);
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -106,11 +107,47 @@ void ARepairScale::RecalculateWeight()
 	const bool bChanged = !FMath::IsNearlyEqual(Mass, CurrentWeightKg, 0.01f);
 	CurrentWeightKg = Mass;
 
-	SetNeedleAngle(bIsRepaired ? FMath::Min(Mass * DegreesPerKg, MaxNeedleAngle) : BrokenNeedleAngle);
+	UpdateBrokenSwing();
+	if (bIsRepaired)
+	{
+		SetNeedleAngle(FMath::Min(Mass * DegreesPerKg, MaxNeedleAngle));
+	}
+	else if (!bSwingWhenBroken)
+	{
+		SetNeedleAngle(BrokenNeedleAngle);
+	}
 	if (bChanged)
 	{
 		ReceiveWeightChanged(Mass);
 	}
+}
+
+void ARepairScale::UpdateBrokenSwing()
+{
+	const bool bWantSwing = bSwingWhenBroken && !bIsRepaired;
+	FTimerManager& Timers = GetWorldTimerManager();
+	if (bWantSwing && !Timers.IsTimerActive(SwingTimer))
+	{
+		Timers.SetTimer(SwingTimer, this, &ARepairScale::BrokenSwingStep, BrokenSwingInterval, true);
+	}
+	else if (!bWantSwing)
+	{
+		Timers.ClearTimer(SwingTimer);
+	}
+}
+
+void ARepairScale::BrokenSwingStep()
+{
+	if (bIsRepaired)
+	{
+		GetWorldTimerManager().ClearTimer(SwingTimer);
+		return;
+	}
+	// Two waves at different speeds: an erratic back-and-forth, never a clean rhythm.
+	const float T = GetWorld()->GetTimeSeconds() * BrokenSwingSpeed * 2.f * PI;
+	const float Wave = 0.65f * FMath::Sin(T) + 0.35f * FMath::Sin(T * 2.7f + 1.3f);
+	const float Angle = FMath::Clamp(BrokenSwingCenter + BrokenSwingAmplitude * Wave, 0.f, MaxNeedleAngle);
+	SetNeedleAngle(Angle);
 }
 
 void ARepairScale::SetNeedleAngle(float Degrees)
