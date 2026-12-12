@@ -251,6 +251,18 @@ void ARepairCrank::VRUpdate()
 	const float Degrees = FMath::RadiansToDegrees(SignedRad);
 	if (FMath::Abs(Degrees) > 0.1f)
 	{
+		const float AngleBefore = CrankAngle;
 		TurnBy(Degrees);
+
+		// Haptic tick while it really turns (a valve at its stop does not tick).
+		if (HapticStepDegrees > 0.f && !FMath::IsNearlyEqual(AngleBefore, CrankAngle) && HoldingHand)
+		{
+			HapticTurnAccum += FMath::Abs(Degrees);
+			if (HapticTurnAccum >= HapticStepDegrees)
+			{
+				HapticTurnAccum = FMath::Fmod(HapticTurnAccum, HapticStepDegrees);
+				HoldingHand->PlayHaptic(0.25f);
+			}
+		}
 	}
 }

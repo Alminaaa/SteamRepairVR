@@ -136,6 +136,10 @@ public:
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Repair|Day")
 	void ResetProgress();
 
+	/** In-game menu: start today again (today's work is lost, play time is kept). */
+	UFUNCTION(BlueprintCallable, Category = "Repair|Day")
+	void RestartDay();
+
 	/** Ends the day right away (testing / scripted use). */
 	UFUNCTION(BlueprintCallable, Category = "Repair|Day")
 	void EndDay();
@@ -181,8 +185,13 @@ private:
 	UFUNCTION()
 	void HandleExitDoor(ARepairInteractButton* Button);
 
+	/** Play time so far (finished days + this day), seconds. */
+	float GetTotalPlaySeconds() const;
+
 	int32 NextItemIndex = 0;
 	int32 TotalRepairedSaved = 0;
+	float TotalPlaySecondsSaved = 0.f;
+	float DayStartTime = 0.f;
 	bool bEnding = false;
 
 	/** The order currently on the table (not yet handed in). */

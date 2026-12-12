@@ -31,6 +31,7 @@ void ARepairDayManager::BeginPlay()
 
 	LoadProgress();
 	ApplyToolLocks();
+	DayStartTime = GetWorld()->GetTimeSeconds();
 
 	if (Hatch)
 	{
@@ -113,6 +114,7 @@ void ARepairDayManager::LoadProgress()
 {
 	CurrentDay = 1;
 	TotalRepairedSaved = 0;
+	TotalPlaySecondsSaved = 0.f;
 
 	if (bResetSaveOnStart)
 	{
@@ -126,6 +128,7 @@ void ARepairDayManager::LoadProgress()
 		{
 			CurrentDay = FMath::Max(1, Save->CurrentDay);
 			TotalRepairedSaved = Save->TotalRepaired;
+			TotalPlaySecondsSaved = Save->TotalPlaySeconds;
 		}
 	}
 
@@ -145,7 +148,45 @@ void ARepairDayManager::SaveProgress(int32 NextDay)
 	}
 	Save->CurrentDay = NextDay;
 	Save->TotalRepaired = TotalRepairedSaved + RepairedToday;
+	Save->TotalPlaySeconds = GetTotalPlaySeconds();
 	UGameplayStatics::SaveGameToSlot(Save, SaveSlotName, 0);
+}
+
+void ARepairDayManager::RestartDay()
+{
+	if (bEnding)
+	{
+		return;
+	}
+	bEnding = true;
+
+	// Same day again; today's repairs do not count, the time spent does.
+	URepairSaveGame* Save = Cast<URepairSaveGame>(UGameplayStatics::CreateSaveGameObject(URepairSaveGame::StaticClass()));
+	if (Save)
+	{
+		Save->CurrentDay = CurrentDay;
+		Save->TotalRepaired = TotalRepairedSaved;
+		Save->TotalPlaySeconds = GetTotalPlaySeconds();
+		UGameplayStatics::SaveGameToSlot(Save, SaveSlotName, 0);
+	}
+
+	if (APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		Camera->StartCameraFade(0.f, 1.f, FadeDuration, FLinearColor::Black, true, true);
+	}
+	FTimerDelegate Reload = FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
+		UGameplayStatics::OpenLevel(this, FName(*LevelName));
+	});
+	GetWorldTimerManager().SetTimer(EndTimer, Reload, FadeDuration + 0.2f, false);
+}
+
+float ARepairDayManager::GetTotalPlaySeconds() const
+{
+	const UWorld* World = GetWorld();
+	const float Today = World ? FMath::Max(0.f, World->GetTimeSeconds() - DayStartTime) : 0.f;
+	return TotalPlaySecondsSaved + Today;
 }
 
 void ARepairDayManager::ResetProgress()
@@ -156,6 +197,7 @@ void ARepairDayManager::ResetProgress()
 	}
 	CurrentDay = 1;
 	TotalRepairedSaved = 0;
+	TotalPlaySecondsSaved = 0.f;
 	UE_LOG(LogTemp, Log, TEXT("[Day] save reset"));
 }
 
@@ -377,11 +419,13 @@ void ARepairDayManager::FinishDayTransition()
 	{
 		// The week is over: next start = day 1, show the end screen.
 		const int32 Total = TotalRepairedSaved + RepairedToday;
+		const float PlaySeconds = GetTotalPlaySeconds();
 		ResetProgress();
 		Message(FString::Printf(TEXT("Shift complete - %d objects repaired in total"), Total), FColor::Green);
 		ReceiveGameFinished(Total);
 		if (EndScreen)
 		{
+			EndScreen->SetPlayTime(PlaySeconds);
 			EndScreen->ShowEndScreen();
 			return;
 		}

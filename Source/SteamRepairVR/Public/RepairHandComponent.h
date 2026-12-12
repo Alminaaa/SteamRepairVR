@@ -9,7 +9,10 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "InputCoreTypes.h"
 #include "RepairHandComponent.generated.h"
+
+class UHapticFeedbackEffect_Base;
 
 UENUM(BlueprintType)
 enum class ERepairGrabMode : uint8
@@ -56,6 +59,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand|Debug")
 	bool bDrawDebug = false;
 
+	// ---------- Haptics (VR only) ----------
+
+	/** Which controller vibrates (set by the VR input component). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand|Haptics")
+	EControllerHand HapticHand = EControllerHand::Right;
+
+	/** Vibration curve (default: the template's GrabHapticEffect). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand|Haptics")
+	TObjectPtr<UHapticFeedbackEffect_Base> HapticEffect;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand|Haptics")
+	bool bHapticsEnabled = true;
+
+	/** Strength of the short pulse when something is grabbed (0 = none). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand|Haptics", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float GrabHapticScale = 0.35f;
+
 	// ---------- State ----------
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair Hand|State")
@@ -96,6 +116,13 @@ public:
 
 	/** Called when the object moves to another hand: forget it without releasing. */
 	void ForgetHeld() { HeldActor = nullptr; }
+
+	/** VR controller vibration. Scale 0..1. bLoop = keeps going until StopHaptic. Does nothing in FP. */
+	UFUNCTION(BlueprintCallable, Category = "Repair Hand|Haptics")
+	void PlayHaptic(float Scale, bool bLoop = false);
+
+	UFUNCTION(BlueprintCallable, Category = "Repair Hand|Haptics")
+	void StopHaptic();
 
 protected:
 	virtual void BeginPlay() override;

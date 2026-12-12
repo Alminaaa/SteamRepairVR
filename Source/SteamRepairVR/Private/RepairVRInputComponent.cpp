@@ -7,11 +7,15 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "InputAction.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "RepairGogglesComponent.h"
 #include "RepairHandComponent.h"
+#include "RepairOiler.h"
+#include "RepairPauseMenu.h"
+#include "RepairSettings.h"
 
 URepairVRInputComponent::URepairVRInputComponent()
 {
@@ -24,6 +28,8 @@ URepairVRInputComponent::URepairVRInputComponent()
 	static ConstructorHelpers::FObjectFinder<UInputAction> GrabRR(TEXT("/Game/XRFramework/Input/Actions/IA_Grab_Right_Released.IA_Grab_Right_Released"));
 	static ConstructorHelpers::FObjectFinder<UInputAction> UseL(TEXT("/Game/XRFramework/Input/Actions/Hands/IA_Hand_IndexCurl_Left.IA_Hand_IndexCurl_Left"));
 	static ConstructorHelpers::FObjectFinder<UInputAction> UseR(TEXT("/Game/XRFramework/Input/Actions/Hands/IA_Hand_IndexCurl_Right.IA_Hand_IndexCurl_Right"));
+	static ConstructorHelpers::FObjectFinder<UInputAction> ThumbL(TEXT("/Game/XRFramework/Input/Actions/Hands/IA_Hand_ThumbUp_Left.IA_Hand_ThumbUp_Left"));
+	static ConstructorHelpers::FObjectFinder<UInputAction> ThumbR(TEXT("/Game/XRFramework/Input/Actions/Hands/IA_Hand_ThumbUp_Right.IA_Hand_ThumbUp_Right"));
 
 	GrabLeftPressedAction   = GrabLP.Object;
 	GrabLeftReleasedAction  = GrabLR.Object;
@@ -31,6 +37,10 @@ URepairVRInputComponent::URepairVRInputComponent()
 	GrabRightReleasedAction = GrabRR.Object;
 	UseLeftAxisAction       = UseL.Object;
 	UseRightAxisAction      = UseR.Object;
+	ThumbLeftAction         = ThumbL.Object;
+	ThumbRightAction        = ThumbR.Object;
+
+	PauseMenuClass = ARepairPauseMenu::StaticClass();
 }
 
 void URepairVRInputComponent::BeginPlay()
@@ -39,6 +49,29 @@ void URepairVRInputComponent::BeginPlay()
 
 	LeftHand = CreateHand(LeftControllerName, TEXT("RepairHand_Left"));
 	RightHand = CreateHand(RightControllerName, TEXT("RepairHand_Right"));
+	if (LeftHand)
+	{
+		LeftHand->HapticHand = EControllerHand::Left;
+	}
+	if (RightHand)
+	{
+		RightHand->HapticHand = EControllerHand::Right;
+	}
+
+	// The input actions made by Repair.SetupVRInput (loaded here, not in the constructor,
+	// so a project without them does not log errors).
+	if (!TurnAction)
+	{
+		TurnAction = LoadObject<UInputAction>(nullptr, TEXT("/Game/Blueprints/Repair/VR/IA_RepairTurn.IA_RepairTurn"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	if (!MenuAction)
+	{
+		MenuAction = LoadObject<UInputAction>(nullptr, TEXT("/Game/Blueprints/Repair/VR/IA_RepairMenu.IA_RepairMenu"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	// Saved settings: volume, turning, walking speed.
+	URepairSettingsLibrary::ApplyAll(this);
+	ApplySettings(URepairSettingsLibrary::LoadSettings());
 
 	if (AActor* OwnerActor = GetOwner())
 	{
@@ -55,6 +88,11 @@ void URepairVRInputComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		World->GetTimerManager().ClearTimer(BindRetryTimer);
 	}
+	if (IsValid(PauseMenu))
+	{
+		PauseMenu->CloseMenu();
+	}
+	PauseMenu = nullptr;
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -145,6 +183,27 @@ void URepairVRInputComponent::TryBindInput()
 		Input->BindAction(UseRightAxisAction, ETriggerEvent::Completed, this, &URepairVRInputComponent::UseRightCompleted);
 	}
 
+	if (ThumbLeftAction)
+	{
+		Input->BindAction(ThumbLeftAction, ETriggerEvent::Triggered, this, &URepairVRInputComponent::ThumbLeftAxis);
+		Input->BindAction(ThumbLeftAction, ETriggerEvent::Completed, this, &URepairVRInputComponent::ThumbLeftCompleted);
+	}
+	if (ThumbRightAction)
+	{
+		Input->BindAction(ThumbRightAction, ETriggerEvent::Triggered, this, &URepairVRInputComponent::ThumbRightAxis);
+		Input->BindAction(ThumbRightAction, ETriggerEvent::Completed, this, &URepairVRInputComponent::ThumbRightCompleted);
+	}
+
+	if (TurnAction)
+	{
+		Input->BindAction(TurnAction, ETriggerEvent::Triggered, this, &URepairVRInputComponent::Turn);
+		Input->BindAction(TurnAction, ETriggerEvent::Completed, this, &URepairVRInputComponent::TurnCompleted);
+	}
+	if (MenuAction)
+	{
+		Input->BindAction(MenuAction, ETriggerEvent::Triggered, this, &URepairVRInputComponent::MenuPressed);
+	}
+
 	if (LocomotionAction)
 	{
 		Input->BindAction(LocomotionAction, ETriggerEvent::Triggered, this, &URepairVRInputComponent::Locomotion);
@@ -211,7 +270,7 @@ void URepairVRInputComponent::Locomotion(const FInputActionValue& Value)
 {
 	AActor* OwnerActor = GetOwner();
 	UWorld* World = GetWorld();
-	if (!OwnerActor || !World)
+	if (!OwnerActor || !World || bMovementLocked)
 	{
 		return;
 	}
@@ -261,3 +320,135 @@ void URepairVRInputComponent::UseLeftAxis(const FInputActionValue& Value)      {
 void URepairVRInputComponent::UseLeftCompleted(const FInputActionValue& Value) { UpdateUse(LeftHand, bUseLeftPressed, 0.f); }
 void URepairVRInputComponent::UseRightAxis(const FInputActionValue& Value)      { UpdateUse(RightHand, bUseRightPressed, Value.Get<float>()); }
 void URepairVRInputComponent::UseRightCompleted(const FInputActionValue& Value) { UpdateUse(RightHand, bUseRightPressed, 0.f); }
+
+// ------------------------------------------------------------
+// Thumb touch -> oiler pour (only the change is sent: picking the oiler up with the
+// thumb already on the stick does not pour until the thumb is lifted and put back)
+// ------------------------------------------------------------
+void URepairVRInputComponent::UpdateThumb(URepairHandComponent* Hand, bool& bTouchState, bool bTouching)
+{
+	if (bTouchState == bTouching)
+	{
+		return;
+	}
+	bTouchState = bTouching;
+	if (Hand)
+	{
+		if (ARepairOiler* Oiler = Cast<ARepairOiler>(Hand->HeldActor))
+		{
+			Oiler->SetThumbTouch(bTouching);
+		}
+	}
+}
+
+void URepairVRInputComponent::ThumbLeftAxis(const FInputActionValue& Value)      { UpdateThumb(LeftHand, bThumbLeftTouching, Value.Get<float>() > 0.5f); }
+void URepairVRInputComponent::ThumbLeftCompleted(const FInputActionValue& Value) { UpdateThumb(LeftHand, bThumbLeftTouching, false); }
+void URepairVRInputComponent::ThumbRightAxis(const FInputActionValue& Value)      { UpdateThumb(RightHand, bThumbRightTouching, Value.Get<float>() > 0.5f); }
+void URepairVRInputComponent::ThumbRightCompleted(const FInputActionValue& Value) { UpdateThumb(RightHand, bThumbRightTouching, false); }
+
+// ------------------------------------------------------------
+// Settings
+// ------------------------------------------------------------
+void URepairVRInputComponent::ApplySettings(const URepairSettingsSave* Settings)
+{
+	if (!Settings)
+	{
+		return;
+	}
+	bSmoothTurn = Settings->bSmoothTurn;
+	MoveSpeed = URepairSettingsLibrary::GetWalkSpeed(Settings->WalkSpeedLevel);
+}
+
+// ------------------------------------------------------------
+// Turning (left stick X). Snap: one step per push. Smooth: keeps turning while held.
+// The pawn turns around the head, so the player stays where they stand.
+// ------------------------------------------------------------
+void URepairVRInputComponent::RotatePawn(float YawDegrees)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || FMath::IsNearlyZero(YawDegrees))
+	{
+		return;
+	}
+	const UCameraComponent* Camera = OwnerActor->FindComponentByClass<UCameraComponent>();
+	const FVector Pivot = Camera ? Camera->GetComponentLocation() : OwnerActor->GetActorLocation();
+	const FQuat Spin(FVector::UpVector, FMath::DegreesToRadians(YawDegrees));
+
+	const FVector Location = OwnerActor->GetActorLocation();
+	FVector NewLocation = Pivot + Spin.RotateVector(Location - Pivot);
+	NewLocation.Z = Location.Z;
+	OwnerActor->SetActorLocationAndRotation(NewLocation, Spin * OwnerActor->GetActorQuat(), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void URepairVRInputComponent::Turn(const FInputActionValue& Value)
+{
+	if (bMovementLocked)
+	{
+		return;
+	}
+	const float Axis = Value.Get<float>();
+
+	if (bSmoothTurn)
+	{
+		if (FMath::Abs(Axis) < StickDeadzone)
+		{
+			return;
+		}
+		const UWorld* World = GetWorld();
+		const float Scaled = FMath::Sign(Axis) * FMath::Clamp((FMath::Abs(Axis) - StickDeadzone) / (1.f - StickDeadzone), 0.f, 1.f);
+		RotatePawn(Scaled * SmoothTurnSpeed * (World ? World->GetDeltaSeconds() : 0.f));
+		return;
+	}
+
+	// Snap: one step when the stick passes 0.7, ready again below 0.3.
+	if (bSnapReady && FMath::Abs(Axis) >= 0.7f)
+	{
+		bSnapReady = false;
+		RotatePawn(FMath::Sign(Axis) * SnapTurnDegrees);
+	}
+	else if (FMath::Abs(Axis) <= 0.3f)
+	{
+		bSnapReady = true;
+	}
+}
+
+void URepairVRInputComponent::TurnCompleted(const FInputActionValue& Value)
+{
+	bSnapReady = true;
+}
+
+// ------------------------------------------------------------
+// In-game menu (right stick click)
+// ------------------------------------------------------------
+void URepairVRInputComponent::MenuPressed(const FInputActionValue& Value)
+{
+	TogglePauseMenu();
+}
+
+void URepairVRInputComponent::TogglePauseMenu()
+{
+	if (IsValid(PauseMenu))
+	{
+		PauseMenu->CloseMenu();
+		PauseMenu = nullptr;
+		return;
+	}
+	if (!bPauseMenuEnabled)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!World || !Pawn)
+	{
+		return;
+	}
+	UClass* MenuClass = PauseMenuClass ? PauseMenuClass.Get() : ARepairPauseMenu::StaticClass();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	PauseMenu = World->SpawnActor<ARepairPauseMenu>(MenuClass, FTransform::Identity, Params);
+	if (PauseMenu)
+	{
+		PauseMenu->OpenFor(Pawn);
+	}
+}

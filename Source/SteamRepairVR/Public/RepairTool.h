@@ -31,6 +31,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Tool|Audio")
 	TArray<TObjectPtr<USoundBase>> ReturnHomeSounds;
 
+	/** Released this close to its home spot (cm) -> hangs itself back, even outside the tool wall area. 0 = off. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Tool", meta = (ClampMin = "0.0"))
+	float HomeSnapRadius = 30.f;
+
 	/** Not introduced yet by the day plan: hidden and cannot be grabbed. */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|Tool|State")
 	bool bToolLocked = false;

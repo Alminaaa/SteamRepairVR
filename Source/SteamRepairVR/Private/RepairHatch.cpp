@@ -127,12 +127,20 @@ void ARepairHatch::SetOpenAngle(float NewAngle)
 	{
 		bIsOpen = true;
 		RepairAudio::PlayRandomAt(this, OpenSounds, Handle->GetComponentLocation());
+		if (HoldingHand)
+		{
+			HoldingHand->PlayHaptic(0.5f);
+		}
 		HatchOpened.Broadcast();
 	}
 	else if (bIsOpen && OpenAngle <= 0.5f)
 	{
 		bIsOpen = false;
 		RepairAudio::PlayRandomAt(this, CloseSounds, Handle->GetComponentLocation());
+		if (HoldingHand)
+		{
+			HoldingHand->PlayHaptic(0.7f); // latch
+		}
 		HatchClosed.Broadcast();
 	}
 }

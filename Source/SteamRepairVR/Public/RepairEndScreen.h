@@ -4,6 +4,8 @@
 // It is hidden during play. After the last day the day manager fades out, moves the
 // player to PlayerPoint, shows the message and the "Main Menu" button, and fades in.
 // Grabbing the button (grip / left click) opens MainMenuLevel (empty = restart from day 1).
+// TimeText shows the total play time (all days); it is only visible here, never during play.
+// The player cannot walk while the end screen is shown (grabbing the button still works).
 //
 // Layout (actor origin = floor under the screen, text faces the actor's +X):
 //   MessageText / SubText : the message, at head height
@@ -40,6 +42,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|End")
 	TObjectPtr<UTextRenderComponent> SubText;
 
+	/** "Your time: ..." */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|End")
+	TObjectPtr<UTextRenderComponent> TimeText;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|End")
 	TObjectPtr<UStaticMeshComponent> Button;
 
@@ -49,12 +55,24 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Repair|End")
 	TObjectPtr<UArrowComponent> PlayerPoint;
 
-	/** Level opened by the Main Menu button. Empty = reload this level (starts again from day 1). */
+	/** Level opened by the Main Menu button (default L_MainMenu). Empty = reload this level (starts again from day 1). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|End")
 	TSoftObjectPtr<UWorld> MainMenuLevel;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|End")
 	float FadeDuration = 1.f;
+
+	/** Text before the time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|End")
+	FString TimePrefix = TEXT("Your time: ");
+
+	/** Total play time in seconds (set by the day manager). */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Repair|End|State")
+	float PlaySeconds = 0.f;
+
+	/** Writes the play time on the screen ("Your time: 12:34" or "1:02:03"). */
+	UFUNCTION(BlueprintCallable, Category = "Repair|End")
+	void SetPlayTime(float Seconds);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|End|Audio")
 	TArray<TObjectPtr<USoundBase>> ShowSounds;

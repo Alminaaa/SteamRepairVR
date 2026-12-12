@@ -58,6 +58,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank|VR")
 	bool bTurnByWristTwist = false;
 
+	/** VR: a small vibration every this many degrees turned (0 = off). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank|VR", meta = (ClampMin = "0.0"))
+	float HapticStepDegrees = 30.f;
+
 	/** The crank is released when the hand is this far from its centre (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Crank|VR")
 	float VRReleaseDistance = 45.f;
@@ -92,6 +96,7 @@ private:
 	FTimerHandle VRTimer;
 	FVector PrevHandReference = FVector::ZeroVector;
 	bool bHasHandReference = false;
+	float HapticTurnAccum = 0.f;
 	/** Wrist twist: which hand axis is used as the reference (0 = forward, 1 = right, 2 = up). */
 	int32 TwistHandAxis = 1;
 };

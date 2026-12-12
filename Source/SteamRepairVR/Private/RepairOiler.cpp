@@ -31,6 +31,62 @@ void ARepairOiler::BeginPlay()
 	{
 		DripEffect->SetAsset(DripSystem);
 	}
+
+	// All Niagara components start OFF (a Blueprint one may have Auto Activate on).
+	TArray<UNiagaraComponent*> Found;
+	GetComponents<UNiagaraComponent>(Found);
+	DripEffects.Reset();
+	for (UNiagaraComponent* Effect : Found)
+	{
+		DripEffects.Add(Effect);
+	}
+	SetEffectsActive(false);
+}
+
+void ARepairOiler::SetEffectsActive(bool bActive)
+{
+	for (UNiagaraComponent* Effect : DripEffects)
+	{
+		if (!Effect || !Effect->GetAsset())
+		{
+			continue;
+		}
+		if (bActive)
+		{
+			Effect->Activate(true);
+		}
+		else
+		{
+			Effect->Deactivate();
+		}
+	}
+}
+
+bool ARepairOiler::IsVRThumbMode() const
+{
+	return bVRPourWithThumb && HoldingHand && HoldingHand->GrabMode == ERepairGrabMode::Proximity;
+}
+
+void ARepairOiler::SetThumbTouch(bool bTouching)
+{
+	if (!IsVRThumbMode())
+	{
+		return;
+	}
+	if (bTouching)
+	{
+		StartDripping();
+	}
+	else
+	{
+		StopDripping();
+	}
+}
+
+void ARepairOiler::HandleGrab_Implementation(URepairHandComponent* Hand)
+{
+	Super::HandleGrab_Implementation(Hand);
+	StopDripping(); // picking it up never pours
 }
 
 void ARepairOiler::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -41,6 +97,11 @@ void ARepairOiler::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ARepairOiler::HandleUse_Implementation(bool bPressed)
 {
+	// VR thumb mode: the trigger does nothing.
+	if (IsVRThumbMode())
+	{
+		return;
+	}
 	if (bPressed && IsHeld())
 	{
 		StartDripping();
@@ -64,9 +125,10 @@ void ARepairOiler::StartDripping()
 		return;
 	}
 	bDripping = true;
-	if (DripEffect && DripEffect->GetAsset())
+	SetEffectsActive(true);
+	if (HoldingHand)
 	{
-		DripEffect->Activate(true);
+		HoldingHand->PlayHaptic(0.2f, true); // light rumble while pouring
 	}
 	RepairAudio::PlayRandomAt(this, DripSounds, Spout->GetComponentLocation());
 	GetWorldTimerManager().SetTimer(DripTimer, this, &ARepairOiler::DripStep, DripInterval, true);
@@ -80,9 +142,10 @@ void ARepairOiler::StopDripping()
 	}
 	bDripping = false;
 	GetWorldTimerManager().ClearTimer(DripTimer);
-	if (DripEffect)
+	SetEffectsActive(false);
+	if (HoldingHand)
 	{
-		DripEffect->Deactivate();
+		HoldingHand->StopHaptic();
 	}
 }
 

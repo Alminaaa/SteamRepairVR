@@ -443,6 +443,10 @@ void ARepairPart::HandleRelease_Implementation(URepairHandComponent* Hand)
 	{
 		if (BestSlot->AttachPart(this))
 		{
+			if (Hand)
+			{
+				Hand->PlayHaptic(0.6f); // "click" into the slot
+			}
 			return;
 		}
 	}

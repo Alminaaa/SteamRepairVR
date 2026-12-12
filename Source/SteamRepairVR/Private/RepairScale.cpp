@@ -162,6 +162,19 @@ void ARepairScale::SetNeedleAngle(float Degrees)
 		// New needle (first time, or the meter part was swapped): its current pose is "0 kg".
 		NeedleComp = Needle;
 		NeedleRest = Needle->GetRelativeRotation().Quaternion();
+
+		// The needle moves all the time (broken swing). With collision it is welded into the
+		// scale's physics body and every move kicks the body: the scale flies away. No collision.
+		TArray<USceneComponent*> NeedleParts;
+		Needle->GetChildrenComponents(true, NeedleParts);
+		NeedleParts.Add(Needle);
+		for (USceneComponent* Comp : NeedleParts)
+		{
+			if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(Comp))
+			{
+				Prim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
+		}
 	}
 	const FQuat Turn(NeedleAxis.GetSafeNormal(), FMath::DegreesToRadians(Degrees));
 	Needle->SetRelativeRotation(NeedleRest * Turn);

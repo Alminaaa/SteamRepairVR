@@ -4,6 +4,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "RepairContentBuilder.h"
+#include "RepairMenuBuilder.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, SteamRepairVRTools);
 
@@ -27,3 +28,13 @@ static FAutoConsoleCommand GRepairSetupAllCommand(
 	TEXT("Repair.SetupAll"),
 	TEXT("Repair.BuildContent + Repair.SetupLevel."),
 	FConsoleCommandDelegate::CreateStatic(&RepairSetupAll));
+
+static FAutoConsoleCommand GRepairBuildMenuLevelCommand(
+	TEXT("Repair.BuildMenuLevel"),
+	TEXT("Creates the main menu level /Game/Maps/L_MainMenu (room, lights, 3D title, Start / Settings / Quit)."),
+	FConsoleCommandDelegate::CreateStatic(&RepairMenuBuilder::BuildMenuLevel));
+
+static FAutoConsoleCommand GRepairSetupVRInputCommand(
+	TEXT("Repair.SetupVRInput"),
+	TEXT("Creates IA_RepairTurn / IA_RepairMenu and edits IMC_Default (our turn, right stick click = in-game menu)."),
+	FConsoleCommandDelegate::CreateStatic(&RepairMenuBuilder::SetupVRInput));

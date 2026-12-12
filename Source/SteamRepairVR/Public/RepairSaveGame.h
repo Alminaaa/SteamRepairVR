@@ -19,4 +19,8 @@ public:
 	/** Repaired and handed-in objects over the whole game. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Save")
 	int32 TotalRepaired = 0;
+
+	/** Play time of the finished days (seconds). Shown on the end screen, never during play. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Save")
+	float TotalPlaySeconds = 0.f;
 };

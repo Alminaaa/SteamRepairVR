@@ -1,6 +1,11 @@
 // SteamRepairVR - Oiler (oil can).
 //
-// Hold it and keep "use" pressed (VR: trigger, FP: E): oil drips from the Spout.
+// Hold it and pour:
+//   VR : touch the thumbstick (or A/B) with the thumb = pour, lift the thumb = stop
+//        (bVRPourWithThumb; off = the trigger pours, as before).
+//   FP : keep E pressed.
+// Picking it up never starts the pour: a thumb that already rests on the stick must be
+// lifted and put back first. The drip effect is off until pouring (also BP Niagara components).
 // Every part that needs oil (RepairPart::bNeedsOil) and is under the spout gets oil;
 // after OilRequiredSeconds it counts as oiled. Works on installed and removed parts.
 //   VR : the drip goes along the Spout's X axis (rotate the Spout so X points out of the nozzle, down).
@@ -54,6 +59,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Oiler|Audio")
 	TArray<TObjectPtr<USoundBase>> DripSounds;
 
+	/** VR: pour with a thumb touch on the thumbstick / A / B instead of the trigger. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Oiler")
+	bool bVRPourWithThumb = true;
+
+	/** VR input: the thumb touched (true) or left (false) the stick. Called by RepairVRInputComponent. */
+	UFUNCTION(BlueprintCallable, Category = "Repair|Oiler")
+	void SetThumbTouch(bool bTouching);
+
 	/** Draw the oil ray (tuning). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Oiler|Debug")
 	bool bDrawDebug = false;
@@ -62,6 +75,7 @@ public:
 	bool bDripping = false;
 
 	virtual void HandleUse_Implementation(bool bPressed) override;
+	virtual void HandleGrab_Implementation(URepairHandComponent* Hand) override;
 	virtual void HandleRelease_Implementation(URepairHandComponent* Hand) override;
 
 protected:
@@ -73,6 +87,12 @@ private:
 	void StartDripping();
 	void StopDripping();
 	void DripStep();
+	void SetEffectsActive(bool bActive);
+	bool IsVRThumbMode() const;
+
+	/** Every Niagara component of the oiler (DripEffect + any added in the Blueprint). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UNiagaraComponent>> DripEffects;
 
 	FTimerHandle DripTimer;
 };

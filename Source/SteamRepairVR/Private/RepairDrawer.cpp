@@ -62,7 +62,16 @@ void ARepairDrawer::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ARepairDrawer::SetPullDistance(float NewDistance)
 {
+	const float Before = PullDistance;
 	PullDistance = FMath::Clamp(NewDistance, 0.f, MaxPullDistance);
+
+	// Haptic bump when the drawer hits its end (fully open or closed).
+	const bool bHitEnd = (PullDistance >= MaxPullDistance && Before < MaxPullDistance)
+		|| (PullDistance <= 0.f && Before > 0.f);
+	if (bHitEnd && HoldingHand)
+	{
+		HoldingHand->PlayHaptic(0.5f);
+	}
 	Slider->SetRelativeLocation(FVector(PullDistance, 0.f, 0.f));
 
 	const bool bOpen = PullDistance > 2.f;
@@ -82,7 +91,16 @@ float ARepairDrawer::GetHandX() const
 
 bool ARepairDrawer::CanGrab_Implementation(URepairHandComponent* Hand)
 {
-	return HoldingHand == nullptr;
+	if (HoldingHand != nullptr)
+	{
+		return false;
+	}
+	// VR: only near the handle, otherwise the hand would grab the drawer instead of the parts in it.
+	if (Hand && Hand->GrabMode == ERepairGrabMode::Proximity && Handle)
+	{
+		return FVector::Dist(Hand->GetComponentLocation(), Handle->GetComponentLocation()) <= VRHandleGrabDistance;
+	}
+	return true;
 }
 
 void ARepairDrawer::HandleGrab_Implementation(URepairHandComponent* Hand)
@@ -154,5 +172,23 @@ void ARepairDrawer::StoreSpare(AActor* Spare)
 		Prim->SetSimulatePhysics(false);
 	}
 	Spare->SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
+
+	// Drop it onto the inner floor: trace down on the drawer mesh (complex = real triangles,
+	// so the inside floor is found even if the simple collision is one big box).
+	if (bPlaceSparesOnFloor && DrawerMesh)
+	{
+		const FVector Down = -SpareSpawnPoint->GetUpVector();
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(RepairDrawerFloor), true);
+		if (DrawerMesh->LineTraceComponent(Hit, Location, Location + Down * 100.f, Params) && !Hit.bStartPenetrating)
+		{
+			FVector Origin, Extent;
+			Spare->GetActorBounds(true, Origin, Extent);
+			const float Bottom = FVector::DotProduct(Origin - Location, -Down) - Extent.Z;
+			const FVector OnFloor = Hit.ImpactPoint - Down * (0.5f - Bottom);
+			Spare->SetActorLocation(OnFloor, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+
 	Spare->AttachToComponent(Slider, FAttachmentTransformRules::KeepWorldTransform);
 }

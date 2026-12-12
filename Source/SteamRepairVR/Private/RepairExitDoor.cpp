@@ -227,12 +227,20 @@ void ARepairExitDoor::TurnWheel(float DeltaDegrees)
 	{
 		NextWheelSoundAt = Turned;
 		RepairAudio::PlayRandomAt(this, WheelTurnSounds, WheelPivot->GetComponentLocation());
+		if (HoldingHand)
+		{
+			HoldingHand->PlayHaptic(0.3f);
+		}
 	}
 
 	if (Turned >= WheelDegreesToUnlock)
 	{
 		bUnlocked = true;
 		RepairAudio::PlayRandomAt(this, UnlockSounds, WheelPivot->GetComponentLocation());
+		if (HoldingHand)
+		{
+			HoldingHand->PlayHaptic(0.9f);
+		}
 		Message(TEXT("Unlocked - pull the door"), FColor::Green);
 
 		// Switch to door mode while still holding (VR: pull right away).
@@ -261,6 +269,10 @@ void ARepairExitDoor::SetDoorAngle(float NewAngle)
 	{
 		bOpenSoundPlayed = true;
 		RepairAudio::PlayRandomAt(this, DoorOpenSounds, Door->GetComponentLocation());
+		if (HoldingHand)
+		{
+			HoldingHand->PlayHaptic(0.4f);
+		}
 	}
 
 	if (!bExitFired && OpenAngle >= OpenAngleToExit)
@@ -271,6 +283,7 @@ void ARepairExitDoor::SetDoorAngle(float NewAngle)
 		{
 			URepairHandComponent* Hand = HoldingHand;
 			HoldingHand = nullptr;
+			Hand->PlayHaptic(0.8f);
 			Hand->Release();
 		}
 		// Day manager listens to Activated -> ends the day.

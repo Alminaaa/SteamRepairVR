@@ -216,6 +216,10 @@ bool ARepairScrewdriver::TryEngageSlot(URepairSlotComponent* Slot)
 
 	AlignToEngagedSlot();
 	RepairAudio::PlayRandomAt(this, EngageSounds, Slot->GetComponentLocation());
+	if (HoldingHand)
+	{
+		HoldingHand->PlayHaptic(0.45f); // tip found the screw / hole
+	}
 
 	if (bVRMode)
 	{
@@ -315,6 +319,14 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 		return;
 	}
 
+	// VR haptic tick while twisting.
+	HapticTwistAccum += FMath::Abs(DeltaDegrees);
+	if (HapticStepDegrees > 0.f && HapticTwistAccum >= HapticStepDegrees && HoldingHand)
+	{
+		HapticTwistAccum = FMath::Fmod(HapticTwistAccum, HapticStepDegrees);
+		HoldingHand->PlayHaptic(0.25f);
+	}
+
 	// Collect the twist per direction (going back does not cancel it).
 	if (DeltaDegrees > 0.f)
 	{
@@ -347,6 +359,12 @@ void ARepairScrewdriver::ApplyTurn(float DeltaDegrees)
 	}
 	ClockwiseTwist = 0.f;
 	CounterClockwiseTwist = 0.f;
+
+	// Screw in / out / tight: strong pulse.
+	if (HoldingHand)
+	{
+		HoldingHand->PlayHaptic(1.f);
+	}
 
 	// --- Screw in the hole ---
 	if (HoleScrew)

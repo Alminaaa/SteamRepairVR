@@ -6,6 +6,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Engine.h"
 #include "RepairAudio.h"
+#include "RepairHandComponent.h"
 #include "RepairMachine.h"
 
 ARepairValveWheel::ARepairValveWheel()
@@ -85,6 +86,10 @@ void ARepairValveWheel::SetOpen(bool bNewOpen)
 {
 	bOpen = bNewOpen;
 	RepairAudio::PlayRandomAt(this, bOpen ? OpenSounds : CloseSounds, GetActorLocation());
+	if (HoldingHand)
+	{
+		HoldingHand->PlayHaptic(0.8f); // end stop
+	}
 
 	if (GEngine)
 	{

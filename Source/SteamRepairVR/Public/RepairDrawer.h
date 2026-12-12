@@ -8,7 +8,9 @@
 //   FP : grab the drawer (left click) and use the mouse wheel (down = open, up = close).
 //
 // Spare parts of the day (from the day plan) appear at SpareSpawnPoint, attached to the
-// drawer (they move with it, no physics until picked up).
+// drawer (they move with it, no physics until picked up). They are dropped onto the
+// drawer's inner floor (found with a trace on the drawer mesh), not left in the air.
+// VR: the drawer is only grabbed near its Handle, so the parts inside are easy to take.
 // Note: other items dropped into the drawer are carried by physics only; very fast pulls
 // can leave them behind.
 
@@ -59,6 +61,14 @@ public:
 	/** Places a spare part in the drawer (next free grid spot), attached to the drawer. */
 	UFUNCTION(BlueprintCallable, Category = "Repair|Drawer")
 	void StoreSpare(AActor* Spare);
+
+	/** Put spare parts on the drawer's inner floor (trace down from SpareSpawnPoint). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Drawer")
+	bool bPlaceSparesOnFloor = true;
+
+	/** VR: the hand must be this close to the Handle to grab the drawer (cm). Parts inside win otherwise. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Drawer", meta = (ClampMin = "1.0"))
+	float VRHandleGrabDistance = 15.f;
 
 	/** How far the drawer can be pulled out (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Drawer", meta = (ClampMin = "1.0"))

@@ -19,6 +19,9 @@ public class SteamRepairVRTools : ModuleRules
 			"GameplayTags",
 			"Niagara",
 			"MaterialEditor",
+			"EnhancedInput",
+			"InputCore",
+			"EngineSettings",
 			"SteamRepairVR"
 		});
 	}

@@ -103,6 +103,14 @@ void ARepairTool::HandleRelease_Implementation(URepairHandComponent* Hand)
 		return;
 	}
 
+	// Released near its own spot -> hang it back.
+	if (HomeSnapRadius > 0.f && bHasHome
+		&& FVector::Dist(GetActorLocation(), HomeTransform.GetLocation()) <= HomeSnapRadius)
+	{
+		ReturnHome();
+		return;
+	}
+
 	// Released inside the tool wall area -> go to its own spot.
 	TArray<AActor*> Walls;
 	PartMesh->GetOverlappingActors(Walls, ARepairToolWall::StaticClass());

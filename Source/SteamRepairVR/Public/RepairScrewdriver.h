@@ -109,6 +109,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|VR")
 	float VRMagnetDistance = 5.f;
 
+	/** VR: a small vibration every this many degrees of twist (0 = off). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Screwdriver|VR", meta = (ClampMin = "0.0"))
+	float HapticStepDegrees = 20.f;
+
 	// ---------- Audio ----------
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Driver|Audio")
@@ -175,6 +179,7 @@ private:
 	/** Twist collected since engaging, per direction (degrees). */
 	float ClockwiseTwist = 0.f;
 	float CounterClockwiseTwist = 0.f;
+	float HapticTwistAccum = 0.f;
 
 	bool bVRMode = false;
 	FTimerHandle VRTimer;

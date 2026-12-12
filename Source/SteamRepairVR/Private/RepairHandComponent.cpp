@@ -7,6 +7,10 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Haptics/HapticFeedbackEffect_Base.h"
+#include "UObject/ConstructorHelpers.h"
 #include "RepairCollision.h"
 #include "RepairInteractable.h"
 #include "RepairPart.h"
@@ -14,6 +18,45 @@
 URepairHandComponent::URepairHandComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+
+	static ConstructorHelpers::FObjectFinder<UHapticFeedbackEffect_Base> HapticFinder(TEXT("/Game/XRFramework/Haptics/GrabHapticEffect.GrabHapticEffect"));
+	if (HapticFinder.Succeeded())
+	{
+		HapticEffect = HapticFinder.Object;
+	}
+}
+
+// ------------------------------------------------------------
+// Haptics
+// ------------------------------------------------------------
+static APlayerController* GetHandPlayerController(const USceneComponent* Hand)
+{
+	const APawn* Pawn = Hand ? Cast<APawn>(Hand->GetOwner()) : nullptr;
+	return Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+}
+
+void URepairHandComponent::PlayHaptic(float Scale, bool bLoop)
+{
+	if (!bHapticsEnabled || GrabMode != ERepairGrabMode::Proximity || !HapticEffect || Scale <= 0.f)
+	{
+		return;
+	}
+	if (APlayerController* PC = GetHandPlayerController(this))
+	{
+		PC->PlayHapticEffect(HapticEffect, HapticHand, FMath::Clamp(Scale, 0.f, 1.f), bLoop);
+	}
+}
+
+void URepairHandComponent::StopHaptic()
+{
+	if (GrabMode != ERepairGrabMode::Proximity)
+	{
+		return;
+	}
+	if (APlayerController* PC = GetHandPlayerController(this))
+	{
+		PC->StopHapticEffect(HapticHand);
+	}
 }
 
 void URepairHandComponent::BeginPlay()
@@ -53,6 +96,7 @@ bool URepairHandComponent::TryGrab()
 
 	HeldActor = Target;
 	IRepairInteractable::Execute_HandleGrab(Target, this);
+	PlayHaptic(GrabHapticScale);
 	return true;
 }
 

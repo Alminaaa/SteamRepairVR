@@ -10,13 +10,16 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "RepairAudio.h"
 #include "RepairCollision.h"
+#include "RepairVRInputComponent.h"
 
 ARepairEndScreen::ARepairEndScreen()
 {
@@ -41,6 +44,7 @@ ARepairEndScreen::ARepairEndScreen()
 
 	MessageText = MakeText(TEXT("MessageText"), TEXT("Shift Complete."), 175.f, 18.f);
 	SubText     = MakeText(TEXT("SubText"), TEXT("Thank you for your service."), 152.f, 10.f);
+	TimeText    = MakeText(TEXT("TimeText"), TEXT("Your time: 0:00"), 139.f, 8.f);
 	ButtonLabel = MakeText(TEXT("ButtonLabel"), TEXT("Main Menu"), 125.f, 7.f);
 
 	Button = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Button"));
@@ -61,6 +65,8 @@ ARepairEndScreen::ARepairEndScreen()
 	PlayerPoint->SetupAttachment(Root);
 	PlayerPoint->SetRelativeLocation(FVector(120.f, 0.f, 0.f));
 	PlayerPoint->SetRelativeRotation(FRotator(0.f, 180.f, 0.f)); // looks at the text
+
+	MainMenuLevel = TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Maps/L_MainMenu.L_MainMenu")));
 }
 
 void ARepairEndScreen::BeginPlay()
@@ -96,6 +102,20 @@ void ARepairEndScreen::ShowEndScreen()
 		{
 			Controller->SetControlRotation(Facing);
 		}
+
+		// No walking on the end screen (looking around and grabbing the button still work).
+		if (URepairVRInputComponent* VRInput = Pawn->FindComponentByClass<URepairVRInputComponent>())
+		{
+			VRInput->SetMovementLocked(true);
+			VRInput->bPauseMenuEnabled = false;
+		}
+		if (ACharacter* Walker = Cast<ACharacter>(Pawn))
+		{
+			if (UCharacterMovementComponent* Movement = Walker->GetCharacterMovement())
+			{
+				Movement->DisableMovement();
+			}
+		}
 	}
 
 	if (APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
@@ -124,11 +144,27 @@ void ARepairEndScreen::HandleGrab_Implementation(URepairHandComponent* Hand)
 
 void ARepairEndScreen::OpenMenu()
 {
-	if (!MainMenuLevel.IsNull())
+	if (!MainMenuLevel.IsNull() && FPackageName::DoesPackageExist(MainMenuLevel.ToSoftObjectPath().GetLongPackageName()))
 	{
 		UGameplayStatics::OpenLevelBySoftObjectPtr(this, MainMenuLevel);
 		return;
 	}
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
 	UGameplayStatics::OpenLevel(this, FName(*LevelName));
+}
+
+void ARepairEndScreen::SetPlayTime(float Seconds)
+{
+	PlaySeconds = FMath::Max(0.f, Seconds);
+	const int32 Total = FMath::RoundToInt(PlaySeconds);
+	const int32 Hours = Total / 3600;
+	const int32 Minutes = (Total / 60) % 60;
+	const int32 Secs = Total % 60;
+	const FString Time = Hours > 0
+		? FString::Printf(TEXT("%d:%02d:%02d"), Hours, Minutes, Secs)
+		: FString::Printf(TEXT("%d:%02d"), Minutes, Secs);
+	if (TimeText)
+	{
+		TimeText->SetText(FText::FromString(TimePrefix + Time));
+	}
 }
