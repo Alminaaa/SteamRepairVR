@@ -5,6 +5,7 @@
 #include "Modules/ModuleManager.h"
 #include "RepairContentBuilder.h"
 #include "RepairMenuBuilder.h"
+#include "RepairGrinderBuilder.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, SteamRepairVRTools);
 
@@ -38,3 +39,8 @@ static FAutoConsoleCommand GRepairSetupVRInputCommand(
 	TEXT("Repair.SetupVRInput"),
 	TEXT("Creates IA_RepairTurn / IA_RepairMenu and edits IMC_Default (our turn, right stick click = in-game menu)."),
 	FConsoleCommandDelegate::CreateStatic(&RepairMenuBuilder::SetupVRInput));
+
+static FAutoConsoleCommand GRepairSetupCoffeeGrinderCommand(
+	TEXT("Repair.SetupCoffeeGrinder"),
+	TEXT("Rebuilds the coffee grinder Blueprints with the CG_ meshes (box, bowl, drawer, mechanism, gears, handle)."),
+	FConsoleCommandDelegate::CreateStatic(&RepairGrinderBuilder::SetupCoffeeGrinder));
