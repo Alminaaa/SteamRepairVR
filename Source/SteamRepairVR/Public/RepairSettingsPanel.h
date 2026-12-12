@@ -9,14 +9,20 @@
 // Used by the main menu (placed in the level) and by the in-game menu (spawned, smaller).
 // Every change is saved right away and applied (volume, turning, walk speed).
 // Put the actor's +X towards the player; the panel is centred on the actor.
+//
+// Your own buttons: place RepairMenuButton Blueprints in the level and ATTACH them to this
+// panel (drag them onto it in the Outliner). Give them the settings actions:
+//   Master Label / Music Label (shows the value), Master Down / Up, Music Down / Up,
+//   Toggle Turn (Snap / Smooth), Cycle Speed (Slow / Normal / Fast), Back.
+// If no button is attached, the panel builds its own default buttons (the in-game menu does this).
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "RepairMenuButton.h"
 #include "RepairSettingsPanel.generated.h"
 
-class ARepairMenuButton;
 class URepairSettingsSave;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FRepairSettingsBack);
@@ -37,6 +43,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Menu")
 	float VolumeStep = 0.1f;
 
+	/** Class of the default buttons (when no button is attached). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Menu")
+	TSubclassOf<ARepairMenuButton> ButtonClass;
+
 	/** Hidden at start (the menu shows it). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Menu")
 	bool bStartHidden = true;
@@ -56,6 +66,9 @@ protected:
 
 private:
 	void BuildButtons();
+	bool CollectAttachedButtons();
+	void RegisterButton(ARepairMenuButton* Button);
+	static bool IsSettingsAction(ERepairMenuAction Action);
 	ARepairMenuButton* AddButton(const FString& Text, const FVector2D& PosYZ, const FVector2D& SizeYZ, int32 ActionValue, bool bPressable);
 	void RefreshLabels();
 
@@ -65,17 +78,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ARepairMenuButton>> Buttons;
 
+	/** Spawned by this panel (destroyed with it); attached level buttons are not. */
 	UPROPERTY(Transient)
-	TObjectPtr<ARepairMenuButton> MasterLabel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<ARepairMenuButton> MusicLabel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<ARepairMenuButton> TurnButton;
-
-	UPROPERTY(Transient)
-	TObjectPtr<ARepairMenuButton> SpeedButton;
+	TArray<TObjectPtr<ARepairMenuButton>> SpawnedButtons;
 
 	UPROPERTY(Transient)
 	TObjectPtr<URepairSettingsSave> Settings;

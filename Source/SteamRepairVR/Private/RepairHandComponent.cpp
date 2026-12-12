@@ -43,7 +43,7 @@ void URepairHandComponent::PlayHaptic(float Scale, bool bLoop)
 	}
 	if (APlayerController* PC = GetHandPlayerController(this))
 	{
-		PC->PlayHapticEffect(HapticEffect, HapticHand, FMath::Clamp(Scale, 0.f, 1.f), bLoop);
+		PC->PlayHapticEffect(HapticEffect, HapticHand, FMath::Clamp(Scale * HapticStrength, 0.f, 5.f), bLoop);
 	}
 }
 

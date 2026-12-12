@@ -4,6 +4,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -180,15 +181,45 @@ void ARepairOiler::DripStep()
 	World->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, FCollisionObjectQueryParams(ECC_RepairPart),
 		FCollisionShape::MakeSphere(DripRadius), Params);
 
+	// Oil falls: also straight down from the spout.
+	TArray<FHitResult> DownHits;
+	World->SweepMultiByObjectType(DownHits, Start, Start - FVector(0.f, 0.f, Reach), FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_RepairPart), FCollisionShape::MakeSphere(DripRadius), Params);
+	Hits.Append(DownHits);
+
+	// And anything right around the tip.
+	TArray<AActor*> NearActors;
+	if (TipRadius > 0.f)
+	{
+		TArray<FOverlapResult> Near;
+		World->OverlapMultiByObjectType(Near, Start, FQuat::Identity, FCollisionObjectQueryParams(ECC_RepairPart),
+			FCollisionShape::MakeSphere(TipRadius), Params);
+		for (const FOverlapResult& Overlap : Near)
+		{
+			NearActors.AddUnique(Overlap.GetActor());
+		}
+	}
+
 	if (bDrawDebug)
 	{
 		DrawDebugLine(World, Start, End, FColor::Yellow, false, DripInterval * 1.5f, 0, 0.3f);
 	}
 
-	// The first part on the way that still needs oil gets it (forgiving in VR).
+	// Candidates in order: along the spout, straight down, around the tip.
+	TArray<AActor*> Candidates;
 	for (const FHitResult& Hit : Hits)
 	{
-		ARepairPart* Part = Cast<ARepairPart>(Hit.GetActor());
+		Candidates.AddUnique(Hit.GetActor());
+	}
+	for (AActor* Near : NearActors)
+	{
+		Candidates.AddUnique(Near);
+	}
+
+	// The first part that still needs oil gets it (forgiving in VR).
+	for (AActor* Candidate : Candidates)
+	{
+		ARepairPart* Part = Cast<ARepairPart>(Candidate);
 		if (Part && Part != this && Part->bNeedsOil && !Part->bIsOiled)
 		{
 			// Covered (its slot is blocked, e.g. a lid is still on): no oil gets in.
@@ -199,7 +230,7 @@ void ARepairOiler::DripStep()
 			Part->AddOil(DripInterval);
 			if (bDrawDebug)
 			{
-				DrawDebugSphere(World, Hit.ImpactPoint, 2.f, 8, FColor::Green, false, DripInterval * 1.5f);
+				DrawDebugSphere(World, Part->GetActorLocation(), 2.f, 8, FColor::Green, false, DripInterval * 1.5f);
 			}
 			break;
 		}

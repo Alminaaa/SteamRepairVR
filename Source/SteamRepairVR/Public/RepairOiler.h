@@ -45,11 +45,15 @@ public:
 
 	/** How far the oil reaches from the spout (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Oiler", meta = (ClampMin = "1.0"))
-	float OilReach = 40.f;
+	float OilReach = 60.f;
 
 	/** Thickness of the oil stream for hit tests (cm). Bigger = easier to hit in VR. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Oiler", meta = (ClampMin = "0.1"))
-	float DripRadius = 2.5f;
+	float DripRadius = 6.f;
+
+	/** Parts this close to the spout tip get oil too, in any direction (cm). 0 = off. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Oiler", meta = (ClampMin = "0.0"))
+	float TipRadius = 15.f;
 
 	/** Check rate while dripping (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Oiler", meta = (ClampMin = "0.02"))

@@ -2,6 +2,7 @@
 
 #include "RepairMenuButton.h"
 
+#include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
@@ -9,6 +10,7 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "RepairAudio.h"
@@ -23,23 +25,31 @@ ARepairMenuButton::ARepairMenuButton()
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
 
+	PushRoot = CreateDefaultSubobject<USceneComponent>(TEXT("PushRoot"));
+	PushRoot->SetupAttachment(Root);
+
+	// Query only, RepairPart object type: hands find it, the FP trace hits it, it pushes nothing.
+	PressArea = CreateDefaultSubobject<UBoxComponent>(TEXT("PressArea"));
+	PressArea->SetupAttachment(Root);
+	PressArea->SetCollisionProfileName(RepairCollision::HeldProfile());
+	PressArea->SetGenerateOverlapEvents(false);
+	PressArea->SetBoxExtent(FVector(2.f, 20.f, 6.f));
+
 	Plate = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Plate"));
-	Plate->SetupAttachment(Root);
+	Plate->SetupAttachment(PushRoot);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeFinder.Succeeded())
 	{
 		Plate->SetStaticMesh(CubeFinder.Object);
 	}
-	Plate->SetMobility(EComponentMobility::Movable);
-	Plate->SetCollisionProfileName(RepairCollision::FreeProfile()); // hands and the FP trace find it
-	Plate->SetSimulatePhysics(false);
+	Plate->SetCollisionEnabled(ECollisionEnabled::NoCollision); // PressArea does the collision
 	Plate->SetGenerateOverlapEvents(false);
 	Plate->SetCastShadow(false);
 
 	for (int32 Index = 0; Index < NumTextLayers; ++Index)
 	{
 		UTextRenderComponent* Layer = CreateDefaultSubobject<UTextRenderComponent>(*FString::Printf(TEXT("Text%d"), Index));
-		Layer->SetupAttachment(Root);
+		Layer->SetupAttachment(PushRoot);
 		Layer->SetHorizontalAlignment(EHTA_Center);
 		Layer->SetVerticalAlignment(EVRTA_TextCenter);
 		Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -70,18 +80,35 @@ void ARepairMenuButton::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+bool ARepairMenuButton::CanBePressed() const
+{
+	return bPressable && Action != ERepairMenuAction::MasterLabel && Action != ERepairMenuAction::MusicLabel;
+}
+
 void ARepairMenuButton::RefreshLook()
 {
+	PushRoot->SetRelativeLocation(FVector::ZeroVector);
+
 	// Plate: the cube is 100 units, centred. Front face at X = +ButtonSize.X / 2.
 	Plate->SetVisibility(bShowPlate);
-	Plate->SetCollisionEnabled(bShowPlate || bPressable ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	Plate->SetRelativeLocation(FVector::ZeroVector);
 	Plate->SetRelativeScale3D(FVector(
 		FMath::Max(ButtonSize.X, 0.1f), FMath::Max(ButtonSize.Y, 0.1f), FMath::Max(ButtonSize.Z, 0.1f)) / 100.f);
-	if (UMaterialInterface* Material = PlateMaterial.LoadSynchronous())
+	if (bShowPlate && !PlateMaterial.IsNull()
+		&& FPackageName::DoesPackageExist(PlateMaterial.ToSoftObjectPath().GetLongPackageName()))
 	{
-		Plate->SetMaterial(0, Material);
+		if (UMaterialInterface* Material = PlateMaterial.LoadSynchronous())
+		{
+			Plate->SetMaterial(0, Material);
+		}
 	}
+
+	if (bAutoPressArea)
+	{
+		PressArea->SetRelativeLocation(FVector::ZeroVector);
+		PressArea->SetBoxExtent(ButtonSize * 0.5f);
+	}
+	PressArea->SetCollisionEnabled(CanBePressed() ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 
 	// Text layers: front one just in front of the plate, the others step backwards.
 	const float FrontX = (bShowPlate ? ButtonSize.X * 0.5f : 0.f) + TextDepth + 0.05f;
@@ -93,10 +120,11 @@ void ARepairMenuButton::RefreshLook()
 		{
 			continue;
 		}
+		Layer->SetVisibility(bShowText);
 		Layer->SetText(Label);
 		Layer->SetWorldSize(TextSize);
-		Layer->SetRelativeLocation(FVector(FrontX - Step * Index, 0.f, 0.f));
-		Layer->SetTextRenderColor(Index == 0 ? TextColor : TextSideColor);
+		Layer->SetRelativeLocation(TextOffset + FVector(FrontX - Step * Index, 0.f, 0.f));
+		Layer->SetTextRenderColor(Index == 0 ? (bHovered ? HoverColor : TextColor) : TextSideColor);
 	}
 }
 
@@ -110,6 +138,7 @@ void ARepairMenuButton::SetLabel(const FText& NewLabel)
 			Layer->SetText(Label);
 		}
 	}
+	ReceiveLabelChanged(Label);
 }
 
 void ARepairMenuButton::SetTextColor(const FColor& Front)
@@ -125,7 +154,11 @@ void ARepairMenuButton::SetMenuVisible(bool bVisible)
 	bMenuVisible = bVisible;
 	SetActorHiddenInGame(!bVisible);
 	SetActorEnableCollision(bVisible);
-	bHovered = false;
+	if (bHovered)
+	{
+		bHovered = false;
+		ReceiveHoverChanged(false);
+	}
 	SetTextColor(TextColor);
 	// A hand that is already inside must leave first (no press right when the menu opens).
 	bLeftInside = true;
@@ -140,7 +173,7 @@ void ARepairMenuButton::UpdateTouchTimer()
 	{
 		return;
 	}
-	const bool bWant = bMenuVisible && bPressable && bTouchToPress;
+	const bool bWant = bMenuVisible && CanBePressed() && bTouchToPress;
 	if (bWant && !World->GetTimerManager().IsTimerActive(TouchTimer))
 	{
 		World->GetTimerManager().SetTimer(TouchTimer, this, &ARepairMenuButton::TouchCheck, 1.f / 30.f, true);
@@ -153,16 +186,15 @@ void ARepairMenuButton::UpdateTouchTimer()
 
 bool ARepairMenuButton::IsHandInside(const URepairHandComponent* Hand) const
 {
-	if (!Hand)
+	if (!Hand || !PressArea)
 	{
 		return false;
 	}
-	const FVector Local = GetActorTransform().InverseTransformPositionNoScale(Hand->GetComponentLocation());
-	const FVector Half = ButtonSize * 0.5f;
-	// In front of the plate (towards the player, +X) a little, behind it a bit more (pushed in).
-	return Local.X <= Half.X + TouchMargin && Local.X >= -Half.X - 8.f
-		&& FMath::Abs(Local.Y) <= Half.Y + TouchMargin
-		&& FMath::Abs(Local.Z) <= Half.Z + TouchMargin;
+	const FVector Local = PressArea->GetComponentTransform().InverseTransformPositionNoScale(Hand->GetComponentLocation());
+	const FVector Extent = PressArea->GetScaledBoxExtent();
+	return FMath::Abs(Local.X) <= Extent.X + TouchMargin
+		&& FMath::Abs(Local.Y) <= Extent.Y + TouchMargin
+		&& FMath::Abs(Local.Z) <= Extent.Z + TouchMargin;
 }
 
 void ARepairMenuButton::TouchCheck()
@@ -185,6 +217,7 @@ void ARepairMenuButton::TouchCheck()
 	{
 		bHovered = bHoverNow;
 		SetTextColor(bHovered ? HoverColor : TextColor);
+		ReceiveHoverChanged(bHovered);
 	}
 
 	if (bEntered)
@@ -195,7 +228,7 @@ void ARepairMenuButton::TouchCheck()
 
 void ARepairMenuButton::Press()
 {
-	if (!bPressable || !bMenuVisible)
+	if (!CanBePressed() || !bMenuVisible)
 	{
 		return;
 	}
@@ -209,33 +242,25 @@ void ARepairMenuButton::Press()
 
 	RepairAudio::PlayRandom2D(this, PressSounds);
 
-	// Little push-in of the plate and text.
-	Root->SetRelativeLocation(FVector::ZeroVector);
-	Plate->SetRelativeLocation(FVector(-1.f, 0.f, 0.f));
-	for (UTextRenderComponent* Layer : TextLayers)
-	{
-		if (Layer)
-		{
-			Layer->AddRelativeLocation(FVector(-1.f, 0.f, 0.f));
-		}
-	}
+	// Little push-in of everything under PushRoot (only PushRoot moves, never the actor).
+	PushRoot->SetRelativeLocation(FVector(-PressDepth, 0.f, 0.f));
 	GetWorldTimerManager().SetTimer(PushTimer, this, &ARepairMenuButton::EndPushAnim, 0.15f, false);
 
+	ReceivePressed();
 	OnPressed.Broadcast(this);
 }
 
 void ARepairMenuButton::EndPushAnim()
 {
-	if (IsValid(this))
+	if (PushRoot)
 	{
-		RefreshLook();
-		SetTextColor(bHovered ? HoverColor : TextColor);
+		PushRoot->SetRelativeLocation(FVector::ZeroVector);
 	}
 }
 
 bool ARepairMenuButton::CanGrab_Implementation(URepairHandComponent* Hand)
 {
-	return bPressable && bMenuVisible;
+	return CanBePressed() && bMenuVisible;
 }
 
 void ARepairMenuButton::HandleGrab_Implementation(URepairHandComponent* Hand)

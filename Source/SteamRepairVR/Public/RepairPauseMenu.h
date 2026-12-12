@@ -44,6 +44,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Menu")
 	float FadeDuration = 0.8f;
 
+	/** Button Blueprint used for the menu and its settings (default: the plain brass button). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Menu")
+	TSubclassOf<ARepairMenuButton> ButtonClass;
+
 	/** Places the menu in front of this pawn's head and builds the buttons. */
 	void OpenFor(APawn* Pawn);
 

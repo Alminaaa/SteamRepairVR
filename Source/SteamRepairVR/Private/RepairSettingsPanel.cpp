@@ -10,26 +10,74 @@ ARepairSettingsPanel::ARepairSettingsPanel()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+	ButtonClass = ARepairMenuButton::StaticClass();
+}
+
+bool ARepairSettingsPanel::IsSettingsAction(ERepairMenuAction Action)
+{
+	switch (Action)
+	{
+	case ERepairMenuAction::MasterDown: case ERepairMenuAction::MasterUp:
+	case ERepairMenuAction::MusicDown:  case ERepairMenuAction::MusicUp:
+	case ERepairMenuAction::ToggleTurn: case ERepairMenuAction::CycleSpeed:
+	case ERepairMenuAction::Back:
+	case ERepairMenuAction::MasterLabel: case ERepairMenuAction::MusicLabel:
+		return true;
+	default:
+		return false;
+	}
+}
+
+void ARepairSettingsPanel::RegisterButton(ARepairMenuButton* Button)
+{
+	if (!Button || Buttons.Contains(Button))
+	{
+		return;
+	}
+	if (Button->CanBePressed())
+	{
+		Button->OnPressed.AddDynamic(this, &ARepairSettingsPanel::HandleButton);
+	}
+	Buttons.Add(Button);
+}
+
+bool ARepairSettingsPanel::CollectAttachedButtons()
+{
+	TArray<AActor*> Attached;
+	GetAttachedActors(Attached, true, true);
+	for (AActor* Actor : Attached)
+	{
+		ARepairMenuButton* Button = Cast<ARepairMenuButton>(Actor);
+		if (Button && IsSettingsAction(Button->Action))
+		{
+			RegisterButton(Button);
+		}
+	}
+	return Buttons.Num() > 0;
 }
 
 void ARepairSettingsPanel::BeginPlay()
 {
 	Super::BeginPlay();
 	Settings = URepairSettingsLibrary::LoadSettings();
-	BuildButtons();
+	if (!CollectAttachedButtons())
+	{
+		BuildButtons();
+	}
 	RefreshLabels();
 	ShowPanel(!bStartHidden);
 }
 
 void ARepairSettingsPanel::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	for (ARepairMenuButton* Button : Buttons)
+	for (ARepairMenuButton* Button : SpawnedButtons)
 	{
 		if (IsValid(Button))
 		{
 			Button->Destroy();
 		}
 	}
+	SpawnedButtons.Reset();
 	Buttons.Reset();
 	Super::EndPlay(EndPlayReason);
 }
@@ -44,7 +92,8 @@ ARepairMenuButton* ARepairSettingsPanel::AddButton(const FString& Text, const FV
 	const float S = PanelScale;
 	const FTransform Where = FTransform(FVector(0.f, PosYZ.X * S, PosYZ.Y * S)) * GetActorTransform();
 
-	ARepairMenuButton* Button = World->SpawnActorDeferred<ARepairMenuButton>(ARepairMenuButton::StaticClass(), Where, this);
+	UClass* Class = ButtonClass ? ButtonClass.Get() : ARepairMenuButton::StaticClass();
+	ARepairMenuButton* Button = World->SpawnActorDeferred<ARepairMenuButton>(Class, Where, this);
 	if (!Button)
 	{
 		return nullptr;
@@ -63,11 +112,8 @@ ARepairMenuButton* ARepairSettingsPanel::AddButton(const FString& Text, const FV
 	}
 	Button->FinishSpawning(Where);
 	Button->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
-	if (bPressable)
-	{
-		Button->OnPressed.AddDynamic(this, &ARepairSettingsPanel::HandleButton);
-	}
-	Buttons.Add(Button);
+	SpawnedButtons.Add(Button);
+	RegisterButton(Button);
 	return Button;
 }
 
@@ -76,16 +122,16 @@ void ARepairSettingsPanel::BuildButtons()
 	const float RowH = 17.f;
 	const float BtnH = 13.f;
 
-	MasterLabel = AddButton(TEXT("Master Volume"), FVector2D(-9.f, RowH * 2.f), FVector2D(38.f, BtnH), (int32)ERepairMenuAction::None, false);
+	AddButton(TEXT("Master Volume"), FVector2D(-9.f, RowH * 2.f), FVector2D(38.f, BtnH), (int32)ERepairMenuAction::MasterLabel, false);
 	AddButton(TEXT("-"), FVector2D(17.f, RowH * 2.f), FVector2D(9.f, BtnH), (int32)ERepairMenuAction::MasterDown, true);
 	AddButton(TEXT("+"), FVector2D(28.f, RowH * 2.f), FVector2D(9.f, BtnH), (int32)ERepairMenuAction::MasterUp, true);
 
-	MusicLabel = AddButton(TEXT("Music Volume"), FVector2D(-9.f, RowH), FVector2D(38.f, BtnH), (int32)ERepairMenuAction::None, false);
+	AddButton(TEXT("Music Volume"), FVector2D(-9.f, RowH), FVector2D(38.f, BtnH), (int32)ERepairMenuAction::MusicLabel, false);
 	AddButton(TEXT("-"), FVector2D(17.f, RowH), FVector2D(9.f, BtnH), (int32)ERepairMenuAction::MusicDown, true);
 	AddButton(TEXT("+"), FVector2D(28.f, RowH), FVector2D(9.f, BtnH), (int32)ERepairMenuAction::MusicUp, true);
 
-	TurnButton = AddButton(TEXT("Turning"), FVector2D(2.f, 0.f), FVector2D(60.f, BtnH), (int32)ERepairMenuAction::ToggleTurn, true);
-	SpeedButton = AddButton(TEXT("Walk Speed"), FVector2D(2.f, -RowH), FVector2D(60.f, BtnH), (int32)ERepairMenuAction::CycleSpeed, true);
+	AddButton(TEXT("Turning"), FVector2D(2.f, 0.f), FVector2D(60.f, BtnH), (int32)ERepairMenuAction::ToggleTurn, true);
+	AddButton(TEXT("Walk Speed"), FVector2D(2.f, -RowH), FVector2D(60.f, BtnH), (int32)ERepairMenuAction::CycleSpeed, true);
 	AddButton(TEXT("Back"), FVector2D(2.f, -RowH * 2.f), FVector2D(36.f, BtnH), (int32)ERepairMenuAction::Back, true);
 }
 
@@ -95,21 +141,35 @@ void ARepairSettingsPanel::RefreshLabels()
 	{
 		return;
 	}
-	if (MasterLabel)
+	auto Prefix = [](const ARepairMenuButton* Button, const TCHAR* Default) -> FString
 	{
-		MasterLabel->SetLabel(FText::FromString(FString::Printf(TEXT("Master Volume: %d%%"), FMath::RoundToInt(Settings->MasterVolume * 100.f))));
-	}
-	if (MusicLabel)
+		return Button->LabelPrefix.IsEmpty() ? FString(Default) : Button->LabelPrefix;
+	};
+	for (ARepairMenuButton* Button : Buttons)
 	{
-		MusicLabel->SetLabel(FText::FromString(FString::Printf(TEXT("Music Volume: %d%%"), FMath::RoundToInt(Settings->MusicVolume * 100.f))));
-	}
-	if (TurnButton)
-	{
-		TurnButton->SetLabel(FText::FromString(Settings->bSmoothTurn ? TEXT("Turning: Smooth") : TEXT("Turning: Snap")));
-	}
-	if (SpeedButton)
-	{
-		SpeedButton->SetLabel(FText::FromString(TEXT("Walk Speed: ") + URepairSettingsLibrary::GetWalkSpeedName(Settings->WalkSpeedLevel)));
+		if (!IsValid(Button))
+		{
+			continue;
+		}
+		FString Text;
+		switch (Button->Action)
+		{
+		case ERepairMenuAction::MasterLabel:
+			Text = Prefix(Button, TEXT("Master Volume: ")) + FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Settings->MasterVolume * 100.f));
+			break;
+		case ERepairMenuAction::MusicLabel:
+			Text = Prefix(Button, TEXT("Music Volume: ")) + FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Settings->MusicVolume * 100.f));
+			break;
+		case ERepairMenuAction::ToggleTurn:
+			Text = Prefix(Button, TEXT("Turning: ")) + (Settings->bSmoothTurn ? TEXT("Smooth") : TEXT("Snap"));
+			break;
+		case ERepairMenuAction::CycleSpeed:
+			Text = Prefix(Button, TEXT("Walk Speed: ")) + URepairSettingsLibrary::GetWalkSpeedName(Settings->WalkSpeedLevel);
+			break;
+		default:
+			continue; // -, +, Back keep their own text
+		}
+		Button->SetLabel(FText::FromString(Text));
 	}
 }
 

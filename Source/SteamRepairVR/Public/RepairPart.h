@@ -17,6 +17,7 @@
 #include "RepairPart.generated.h"
 
 class UStaticMeshComponent;
+class UPrimitiveComponent;
 class UMaterialInterface;
 class USoundBase;
 class URepairSlotComponent;
@@ -213,8 +214,23 @@ protected:
 	/** Makes the part a free physics object. */
 	void MakeFree();
 
+	/**
+	 * Extra meshes added in the Blueprint (not PartMesh) follow the part's state: in a slot or
+	 * in a hand they stop pushing physics bodies (QueryOnly), free they get their own collision
+	 * back. Without this, e.g. the scale's top plate meshes kicked the scale body: it spun and flew.
+	 */
+	void SetExtraPhysicsCollision(bool bPhysics);
+
 	/** After a release that did not snap: hand the part over to a trash it was dropped into. */
 	virtual void HandleDroppedFree();
 
 	void ApplyBrokenVisual();
+
+private:
+	void CollectExtraBodies();
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> ExtraBodies;
+	TArray<TEnumAsByte<ECollisionEnabled::Type>> ExtraOriginalCollision;
+	bool bExtraBodiesCollected = false;
+
+protected:
 };

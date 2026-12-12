@@ -165,5 +165,6 @@ void ARepairableBase::SnapToSlot(URepairSlotComponent* Slot)
 	// Physics stays off (Super turned it off) but full collision is on,
 	// so parts put next to / on top of the object on the bench do not fall through.
 	PartMesh->SetCollisionProfileName(RepairCollision::FreeProfile());
+	SetExtraPhysicsCollision(true); // solid on the bench (physics is off, nothing to kick)
 	PartMesh->SetSimulatePhysics(false);
 }

@@ -19,6 +19,7 @@ ARepairPauseMenu::ARepairPauseMenu()
 	PrimaryActorTick.bCanEverTick = false;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 	MainMenuLevel = TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Maps/L_MainMenu.L_MainMenu")));
+	ButtonClass = ARepairMenuButton::StaticClass();
 }
 
 void ARepairPauseMenu::OpenFor(APawn* Pawn)
@@ -48,6 +49,7 @@ void ARepairPauseMenu::OpenFor(APawn* Pawn)
 		if (Panel)
 		{
 			Panel->PanelScale = MenuScale;
+			Panel->ButtonClass = ButtonClass;
 			Panel->bStartHidden = true;
 			Panel->FinishSpawning(GetActorTransform());
 			Panel->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
@@ -65,7 +67,8 @@ ARepairMenuButton* ARepairPauseMenu::AddButton(const FString& Text, float Z, int
 		return nullptr;
 	}
 	const FTransform Where = FTransform(FVector(0.f, 0.f, Z)) * GetActorTransform();
-	ARepairMenuButton* Button = World->SpawnActorDeferred<ARepairMenuButton>(ARepairMenuButton::StaticClass(), Where, this);
+	UClass* Class = ButtonClass ? ButtonClass.Get() : ARepairMenuButton::StaticClass();
+	ARepairMenuButton* Button = World->SpawnActorDeferred<ARepairMenuButton>(Class, Where, this);
 	if (!Button)
 	{
 		return nullptr;

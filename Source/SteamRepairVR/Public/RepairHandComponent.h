@@ -72,9 +72,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand|Haptics")
 	bool bHapticsEnabled = true;
 
+	/** Multiplies every vibration (the template's curve is weak; 1 = as written in the code). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand|Haptics", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float HapticStrength = 2.5f;
+
 	/** Strength of the short pulse when something is grabbed (0 = none). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair Hand|Haptics", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float GrabHapticScale = 0.35f;
+	float GrabHapticScale = 0.5f;
 
 	// ---------- State ----------
 

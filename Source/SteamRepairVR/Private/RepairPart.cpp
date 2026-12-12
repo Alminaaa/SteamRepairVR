@@ -301,6 +301,7 @@ void ARepairPart::SnapToSlot(URepairSlotComponent* Slot)
 
 	PartMesh->SetSimulatePhysics(false);
 	PartMesh->SetCollisionProfileName(RepairCollision::AttachedProfile());
+	SetExtraPhysicsCollision(false);
 
 	AttachToComponent(Slot, FAttachmentTransformRules::KeepWorldTransform);
 
@@ -317,7 +318,44 @@ void ARepairPart::SnapToSlot(URepairSlotComponent* Slot)
 void ARepairPart::MakeFree()
 {
 	PartMesh->SetCollisionProfileName(RepairCollision::FreeProfile());
+	SetExtraPhysicsCollision(true);
 	PartMesh->SetSimulatePhysics(true);
+}
+
+void ARepairPart::CollectExtraBodies()
+{
+	bExtraBodiesCollected = true;
+	TArray<UPrimitiveComponent*> Prims;
+	GetComponents<UPrimitiveComponent>(Prims);
+	for (UPrimitiveComponent* Prim : Prims)
+	{
+		if (!Prim || Prim == PartMesh || Prim->IsA<URepairSlotComponent>())
+		{
+			continue;
+		}
+		const ECollisionEnabled::Type Enabled = Prim->GetCollisionEnabled();
+		// Only meshes that can push something (query-only areas like the scale's WeighArea stay as they are).
+		if (Enabled == ECollisionEnabled::QueryAndPhysics || Enabled == ECollisionEnabled::PhysicsOnly)
+		{
+			ExtraBodies.Add(Prim);
+			ExtraOriginalCollision.Add(Enabled);
+		}
+	}
+}
+
+void ARepairPart::SetExtraPhysicsCollision(bool bPhysics)
+{
+	if (!bExtraBodiesCollected)
+	{
+		CollectExtraBodies();
+	}
+	for (int32 Index = 0; Index < ExtraBodies.Num(); ++Index)
+	{
+		if (UPrimitiveComponent* Prim = ExtraBodies[Index].Get())
+		{
+			Prim->SetCollisionEnabled(bPhysics ? ExtraOriginalCollision[Index].GetValue() : ECollisionEnabled::QueryOnly);
+		}
+	}
 }
 
 // ------------------------------------------------------------
@@ -413,6 +451,7 @@ void ARepairPart::HandleGrab_Implementation(URepairHandComponent* Hand)
 
 	PartMesh->SetSimulatePhysics(false);
 	PartMesh->SetCollisionProfileName(RepairCollision::HeldProfile());
+	SetExtraPhysicsCollision(false);
 
 	AttachToComponent(Hand, FAttachmentTransformRules::KeepWorldTransform);
 
