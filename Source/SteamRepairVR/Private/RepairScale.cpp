@@ -157,6 +157,13 @@ void ARepairScale::SetNeedleAngle(float Degrees)
 	{
 		return;
 	}
+	// The needle belongs to the top part: once that part is taken off, leave it alone
+	// (moving it would kick the free part's physics body: it spun and flew away).
+	AActor* NeedleOwner = Needle->GetOwner();
+	if (NeedleOwner != this && (!NeedleOwner || !NeedleOwner->IsAttachedTo(this)))
+	{
+		return;
+	}
 	if (NeedleComp.Get() != Needle)
 	{
 		// New needle (first time, or the meter part was swapped): its current pose is "0 kg".
@@ -173,6 +180,11 @@ void ARepairScale::SetNeedleAngle(float Degrees)
 			if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(Comp))
 			{
 				Prim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				// ...and keep it off: the part must not give the collision back when it is freed.
+				if (ARepairPart* OwnerPart = Cast<ARepairPart>(Prim->GetOwner()))
+				{
+					OwnerPart->ExcludeExtraBody(Prim);
+				}
 			}
 		}
 	}

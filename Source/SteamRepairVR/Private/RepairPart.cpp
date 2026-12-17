@@ -343,6 +343,22 @@ void ARepairPart::CollectExtraBodies()
 	}
 }
 
+void ARepairPart::ExcludeExtraBody(UPrimitiveComponent* Prim)
+{
+	if (!bExtraBodiesCollected)
+	{
+		CollectExtraBodies();
+	}
+	for (int32 Index = ExtraBodies.Num() - 1; Index >= 0; --Index)
+	{
+		if (ExtraBodies[Index].Get() == Prim)
+		{
+			ExtraBodies.RemoveAt(Index);
+			ExtraOriginalCollision.RemoveAt(Index);
+		}
+	}
+}
+
 void ARepairPart::SetExtraPhysicsCollision(bool bPhysics)
 {
 	if (!bExtraBodiesCollected)

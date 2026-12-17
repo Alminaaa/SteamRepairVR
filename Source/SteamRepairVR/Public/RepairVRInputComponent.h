@@ -121,6 +121,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Repair VR|Menu")
 	TObjectPtr<UInputAction> MenuAction;
 
+	/** Writes what the menu button does to the Output Log and the screen; right hand buzzes on press. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair VR|Menu")
+	bool bMenuDebug = true;
+
 	/** Off in the main menu level and on the end screen. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair VR|Menu")
 	bool bPauseMenuEnabled = true;

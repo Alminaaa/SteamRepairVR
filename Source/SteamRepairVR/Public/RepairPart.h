@@ -221,6 +221,12 @@ protected:
 	 */
 	void SetExtraPhysicsCollision(bool bPhysics);
 
+public:
+	/** This component's collision is managed by someone else (e.g. the scale needle): never restore it. */
+	void ExcludeExtraBody(UPrimitiveComponent* Prim);
+
+protected:
+
 	/** After a release that did not snap: hand the part over to a trash it was dropped into. */
 	virtual void HandleDroppedFree();
 

@@ -70,6 +70,7 @@ void ARepairMenuButton::BeginPlay()
 {
 	Super::BeginPlay();
 	RefreshLook();
+	ReceiveLabelChanged(Label); // your own text gets the label at start too
 	SetMenuVisible(bMenuVisible);
 }
 
@@ -85,8 +86,42 @@ bool ARepairMenuButton::CanBePressed() const
 	return bPressable && Action != ERepairMenuAction::MasterLabel && Action != ERepairMenuAction::MusicLabel;
 }
 
+// Text for a button whose Label was left as "Button": the name of its action.
+static FText DefaultActionLabel(ERepairMenuAction Action)
+{
+	switch (Action)
+	{
+	case ERepairMenuAction::StartGame:   return FText::FromString(TEXT("Start"));
+	case ERepairMenuAction::Settings:    return FText::FromString(TEXT("Settings"));
+	case ERepairMenuAction::Quit:        return FText::FromString(TEXT("Quit"));
+	case ERepairMenuAction::Resume:      return FText::FromString(TEXT("Resume"));
+	case ERepairMenuAction::RestartDay:  return FText::FromString(TEXT("Restart Day"));
+	case ERepairMenuAction::MainMenu:    return FText::FromString(TEXT("Main Menu"));
+	case ERepairMenuAction::Back:        return FText::FromString(TEXT("Back"));
+	case ERepairMenuAction::MasterDown:
+	case ERepairMenuAction::MusicDown:   return FText::FromString(TEXT("-"));
+	case ERepairMenuAction::MasterUp:
+	case ERepairMenuAction::MusicUp:     return FText::FromString(TEXT("+"));
+	case ERepairMenuAction::ToggleTurn:  return FText::FromString(TEXT("Turning"));
+	case ERepairMenuAction::CycleSpeed:  return FText::FromString(TEXT("Walk Speed"));
+	case ERepairMenuAction::MasterLabel: return FText::FromString(TEXT("Master Volume"));
+	case ERepairMenuAction::MusicLabel:  return FText::FromString(TEXT("Music Volume"));
+	default:                             return FText::GetEmpty();
+	}
+}
+
 void ARepairMenuButton::RefreshLook()
 {
+	// Label left as the default "Button" (or empty): use the action's name.
+	if (Label.IsEmpty() || Label.ToString() == TEXT("Button"))
+	{
+		const FText ActionText = DefaultActionLabel(Action);
+		if (!ActionText.IsEmpty())
+		{
+			Label = ActionText;
+		}
+	}
+
 	PushRoot->SetRelativeLocation(FVector::ZeroVector);
 
 	// Plate: the cube is 100 units, centred. Front face at X = +ButtonSize.X / 2.

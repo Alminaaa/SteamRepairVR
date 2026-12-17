@@ -14,6 +14,7 @@
 #include "RepairGogglesComponent.h"
 #include "RepairHandComponent.h"
 #include "RepairOiler.h"
+#include "Engine/Engine.h"
 #include "RepairPauseMenu.h"
 #include "RepairSettings.h"
 
@@ -41,6 +42,20 @@ URepairVRInputComponent::URepairVRInputComponent()
 	ThumbRightAction        = ThumbR.Object;
 
 	PauseMenuClass = ARepairPauseMenu::StaticClass();
+}
+
+// In-game menu debug: Output Log + yellow text on the monitor (not visible in the headset).
+static void MenuDebug(const UObject* Context, bool bEnabled, const FString& Text)
+{
+	if (!bEnabled)
+	{
+		return;
+	}
+	UE_LOG(LogTemp, Warning, TEXT("[RepairMenu] %s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Yellow, FString(TEXT("[RepairMenu] ")) + Text);
+	}
 }
 
 void URepairVRInputComponent::BeginPlay()
@@ -202,6 +217,11 @@ void URepairVRInputComponent::TryBindInput()
 	if (MenuAction)
 	{
 		Input->BindAction(MenuAction, ETriggerEvent::Triggered, this, &URepairVRInputComponent::MenuPressed);
+		MenuDebug(this, bMenuDebug, TEXT("menu button bound (IA_RepairMenu = right stick click)"));
+	}
+	else
+	{
+		MenuDebug(this, bMenuDebug, TEXT("IA_RepairMenu NOT found: run Repair.SetupVRInput, then restart the editor"));
 	}
 
 	if (LocomotionAction)
@@ -422,6 +442,12 @@ void URepairVRInputComponent::TurnCompleted(const FInputActionValue& Value)
 // ------------------------------------------------------------
 void URepairVRInputComponent::MenuPressed(const FInputActionValue& Value)
 {
+	MenuDebug(this, bMenuDebug, TEXT("menu button PRESSED"));
+	// Felt in the headset: a strong buzz on the right hand = the press arrived.
+	if (bMenuDebug && RightHand)
+	{
+		RightHand->PlayHaptic(1.f);
+	}
 	TogglePauseMenu();
 }
 
@@ -429,12 +455,14 @@ void URepairVRInputComponent::TogglePauseMenu()
 {
 	if (IsValid(PauseMenu))
 	{
+		MenuDebug(this, bMenuDebug, TEXT("closing the menu"));
 		PauseMenu->CloseMenu();
 		PauseMenu = nullptr;
 		return;
 	}
 	if (!bPauseMenuEnabled)
 	{
+		MenuDebug(this, bMenuDebug, TEXT("menu is OFF here (main menu level or end screen)"));
 		return;
 	}
 	UWorld* World = GetWorld();
@@ -450,5 +478,10 @@ void URepairVRInputComponent::TogglePauseMenu()
 	if (PauseMenu)
 	{
 		PauseMenu->OpenFor(Pawn);
+		MenuDebug(this, bMenuDebug, FString::Printf(TEXT("menu opened at %s"), *PauseMenu->GetActorLocation().ToString()));
+	}
+	else
+	{
+		MenuDebug(this, bMenuDebug, TEXT("menu could NOT be spawned"));
 	}
 }
