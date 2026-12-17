@@ -13,6 +13,8 @@
 #include "RepairDrawer.h"
 #include "RepairEndScreen.h"
 #include "RepairExitDoor.h"
+#include "RepairDuckHunt.h"
+#include "EngineUtils.h"
 #include "RepairHatch.h"
 #include "RepairInteractButton.h"
 #include "RepairSaveGame.h"
@@ -361,10 +363,31 @@ void ARepairDayManager::HandleHatchClosed()
 
 void ARepairDayManager::CompleteDay()
 {
-	if (bDayComplete)
+	if (bDayComplete || bDuckHuntRunning)
 	{
 		return;
 	}
+
+	// Hunt day: the duck hunt comes first, the door stays locked until the duck is found.
+	if (!bDuckHuntDone && DuckHuntDays.Contains(CurrentDay))
+	{
+		if (!DuckHunt)
+		{
+			for (TActorIterator<ARepairDuckHunt> It(GetWorld()); It; ++It)
+			{
+				DuckHunt = *It;
+				break;
+			}
+		}
+		if (DuckHunt)
+		{
+			bDuckHuntRunning = true;
+			Message(TEXT("Duck hunt!"), FColor::Red);
+			DuckHunt->StartHunt(this);
+			return;
+		}
+	}
+
 	bDayComplete = true;
 	if (ARepairExitDoor* SubDoor = Cast<ARepairExitDoor>(ExitDoor))
 	{
@@ -374,6 +397,20 @@ void ARepairDayManager::CompleteDay()
 	Message(FString::Printf(TEXT("Day %d done: %d / %d repaired. Use the door to %s."), CurrentDay, RepairedToday, GetItemsTotalToday(),
 		IsLastDay() ? TEXT("finish the shift") : TEXT("end the day")), FColor::Yellow);
 	ReceiveDayCompleted(CurrentDay, RepairedToday, GetItemsTotalToday());
+}
+
+void ARepairDayManager::OnDuckHuntFinished(bool bFound)
+{
+	bDuckHuntRunning = false;
+	if (bFound)
+	{
+		bDuckHuntDone = true;
+		CompleteDay(); // bell, door can be opened
+	}
+	else
+	{
+		RestartDay(); // same day again
+	}
 }
 
 // ------------------------------------------------------------

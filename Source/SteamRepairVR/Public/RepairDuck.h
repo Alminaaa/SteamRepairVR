@@ -13,6 +13,11 @@
 //   BoingSound / SpinSound = your sounds (SpinSound must NOT be looping).
 //   SpinDegreesPerSecond = spin speed.
 // Animations run on a short timer only while they play (no Tick).
+//
+// Duck types (Kamo Chan, Carlos, Metalhead, Nikki ...) are Blueprints of this class with
+// their own sounds: BoingSound = the normal sound of clicks 1-2, SpinSound = the absurd one
+// of click 3. Duck Name + Splash Art are shown on the duck hunt screen (RepairDuckHunt).
+// The jester duck has its own class (RepairJesterDuck).
 
 #pragma once
 
@@ -26,6 +31,10 @@ class UNiagaraComponent;
 class UAudioComponent;
 class USoundBase;
 class URepairHandComponent;
+class UTexture2D;
+class ARepairDuck;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRepairDuckEvent, ARepairDuck*, Duck);
 
 UCLASS(Blueprintable)
 class STEAMREPAIRVR_API ARepairDuck : public AActor, public IRepairInteractable
@@ -50,6 +59,28 @@ public:
 	/** Red effect while spinning (does not spin itself). Set its Niagara System Asset. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Duck")
 	TObjectPtr<UNiagaraComponent> SpinEffect;
+
+	// ---------- Identity (duck hunt) ----------
+
+	/** Shown on the duck hunt screen. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Duck|Hunt")
+	FText DuckName = FText::FromString(TEXT("Duck"));
+
+	/** Picture shown on the duck hunt screen ("find me"). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Duck|Hunt")
+	TObjectPtr<UTexture2D> SplashArt;
+
+	/** Can be the duck to find in the duck hunt. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Duck|Hunt")
+	bool bCanBeHuntTarget = true;
+
+	/** Fires on the special (3rd) interaction. The duck hunt listens to this. */
+	UPROPERTY(BlueprintAssignable, Category = "Duck")
+	FRepairDuckEvent OnSpecialInteraction;
+
+	/** Click count back to 0 (the duck hunt does this at its start). */
+	UFUNCTION(BlueprintCallable, Category = "Duck")
+	void ResetClicks() { ClickCount = 0; }
 
 	// ---------- Settings ----------
 
@@ -102,7 +133,7 @@ public:
 
 	/** Stops the spin now (also called when SpinSound ends). */
 	UFUNCTION(BlueprintCallable, Category = "Duck")
-	void StopSpin();
+	virtual void StopSpin();
 
 	// ---------- IRepairInteractable ----------
 	virtual bool CanGrab_Implementation(URepairHandComponent* Hand) override { return !bSpinning; }
@@ -125,10 +156,22 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Duck", meta = (DisplayName = "On Spin Finished"))
 	void ReceiveSpinFinished();
 
-private:
-	void StartBoing();
-	void StartSpin();
+	// ---------- For subclasses (jester duck) ----------
+	virtual void StartBoing();
+	virtual void StartSpin();
 	void EnsureAnimTimer();
+
+	/** Extra animation each step (called by the animation timer). */
+	virtual void ExtraAnimStep(float Now, float DeltaTime) {}
+
+	/** True while a subclass still animates (keeps the timer running). */
+	virtual bool IsExtraAnimating() const { return false; }
+
+	/** Length of the current spin (seconds). */
+	float CurrentSpinTime = 0.f;
+	float SpinStartTime = 0.f;
+
+private:
 	void AnimStep();
 
 	UFUNCTION()
@@ -137,6 +180,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> SpinAudio;
 
+protected:
 	FTimerHandle AnimTimer;
 	FTimerHandle SpinEndTimer;
 
