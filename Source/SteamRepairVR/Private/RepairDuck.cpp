@@ -159,6 +159,9 @@ void ARepairDuck::StartSpin()
 		}
 	}
 
+	CurrentSpinTime = SpinTime;
+	SpinStartTime = World->GetTimeSeconds();
+
 	// Safety stop (the sound end normally stops it first).
 	World->GetTimerManager().SetTimer(SpinEndTimer, this, &ARepairDuck::StopSpin, SpinTime + (SpinAudio ? 0.25f : 0.f), false);
 
@@ -169,6 +172,7 @@ void ARepairDuck::StartSpin()
 
 	EnsureAnimTimer();
 	ReceiveSpinStarted();
+	OnSpecialInteraction.Broadcast(this);
 }
 
 void ARepairDuck::HandleSpinSoundFinished()
@@ -271,7 +275,9 @@ void ARepairDuck::AnimStep()
 		}
 	}
 
-	if (!bBoinging && !bSpinning && !bSettling)
+	ExtraAnimStep(Now, DeltaTime);
+
+	if (!bBoinging && !bSpinning && !bSettling && !IsExtraAnimating())
 	{
 		World->GetTimerManager().ClearTimer(AnimTimer);
 	}

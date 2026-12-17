@@ -30,6 +30,7 @@ class ARepairableBase;
 class ARepairDrawer;
 class ARepairEndScreen;
 class ARepairPart;
+class ARepairDuckHunt;
 class USoundBase;
 struct FRepairDayDefinition;
 
@@ -59,6 +60,14 @@ public:
 	/** Shown after the last day. */
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Repair|Day")
 	TObjectPtr<ARepairEndScreen> EndScreen;
+
+	/** Duck hunt screen (empty = the one in the level, if any). */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Repair|Day")
+	TObjectPtr<ARepairDuckHunt> DuckHunt;
+
+	/** Days that end with the duck hunt (after the last order, before the door opens). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Repair|Day")
+	TArray<int32> DuckHuntDays = { 2 };
 
 	// ---------- Settings ----------
 
@@ -144,6 +153,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Repair|Day")
 	void EndDay();
 
+	/** Called by the duck hunt: found = the day goes on, not found = the day starts again. */
+	UFUNCTION(BlueprintCallable, Category = "Repair|Day")
+	void OnDuckHuntFinished(bool bFound);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -193,6 +206,8 @@ private:
 	float TotalPlaySecondsSaved = 0.f;
 	float DayStartTime = 0.f;
 	bool bEnding = false;
+	bool bDuckHuntRunning = false;
+	bool bDuckHuntDone = false;
 
 	/** The order currently on the table (not yet handed in). */
 	TWeakObjectPtr<ARepairableBase> CurrentItem;
